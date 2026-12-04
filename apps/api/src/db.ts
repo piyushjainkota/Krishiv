@@ -10,7 +10,7 @@ export async function connectDatabase() {
 
   mongoose.set("strictQuery", true);
   await mongoose.connect(config.mongodbUri, {
-    dbName: "krishiv_seed"
+    dbName: config.mongodbDatabase
   });
   connected = true;
   return mongoose.connection;

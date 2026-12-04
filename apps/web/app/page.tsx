@@ -202,6 +202,7 @@ export default function HomePage() {
           <a href="#quality">Quality</a>
           <a href="#dealers">Dealers</a>
           <a href="#contact">Contact</a>
+          <a href="/platform">Seed operations</a>
         </div>
         <a className="site-nav-cta" href={`https://wa.me/${whatsappNumber}`}>WhatsApp</a>
       </nav>

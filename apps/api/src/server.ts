@@ -8,14 +8,16 @@ import { connectDatabase } from "./db";
 import { registerHealthRoutes } from "./modules/health/health.routes";
 import { registerIntakeRoutes } from "./modules/intake/intake.routes";
 import { registerSeedRoutes } from "./modules/seed/seed.routes";
+import { createCutoverGuard } from "./unified-cutover";
 
-export async function buildApp() {
+export async function buildApp(options: {cutoverMarkerPath?: string} = {}) {
   await connectDatabase();
 
   const app = Fastify({
     logger: true,
     bodyLimit: config.requestBodyLimitBytes
   });
+  app.addHook('onRequest', createCutoverGuard(options.cutoverMarkerPath));
 
   await app.register(cors, {
     origin(origin, callback) {

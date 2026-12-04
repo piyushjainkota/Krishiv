@@ -135,6 +135,7 @@ const LotSchema = new Schema(
     cropRegistrationCode: { type: String, required: true },
     lotNo: { type: Number, required: true },
     lotCode: { type: String, required: true, unique: true },
+    externalLotCode: { type: String, default: "" },
     godownId: { type: String, required: true },
     godownName: { type: String, required: true },
     stackId: { type: String, required: true },
@@ -153,6 +154,7 @@ const ReceiptLineAllocationSchema = new Schema(
   {
     lotId: { type: String, required: true },
     lotCode: { type: String, required: true },
+    externalLotCode: { type: String, default: "" },
     qtyQtl: { type: Number, required: true }
   },
   { _id: false }
@@ -392,9 +394,147 @@ const NonCertificationStockMovementSchema = new Schema(
   { timestamps: true }
 );
 
+const ProcessingLotImportRowSchema = new Schema(
+  {
+    rowNo: { type: Number, required: true },
+    regCode: { type: String, required: true, index: true },
+    farmerName: { type: String, default: "" },
+    lotNumber: { type: String, required: true, index: true },
+    godownName: { type: String, required: true },
+    stackNo: { type: String, required: true },
+    bags: { type: Number, required: true },
+    netQtyQtl: { type: Number, required: true },
+    moisturePercent: { type: Number, default: 0 },
+    expectedYieldQtl: { type: Number, default: 0 },
+    regTotalQtyQtl: { type: Number, default: 0 },
+    status: { type: String, enum: ["READY", "ERROR"], required: true },
+    remarks: { type: String, default: "" }
+  },
+  { _id: false }
+);
+
+const ProcessingLotImportBatchSchema = new Schema(
+  {
+    id: { type: String, required: true, unique: true },
+    fileName: { type: String, required: true },
+    importDate: { type: String, required: true },
+    importedBy: { type: String, default: "" },
+    rowCount: { type: Number, required: true, default: 0 },
+    readyCount: { type: Number, required: true, default: 0 },
+    errorCount: { type: Number, required: true, default: 0 },
+    regCodeCount: { type: Number, required: true, default: 0 },
+    totalBags: { type: Number, required: true, default: 0 },
+    totalQtyQtl: { type: Number, required: true, default: 0 },
+    status: { type: String, enum: ["SAVED", "REJECTED"], required: true, default: "SAVED" },
+    rows: { type: [ProcessingLotImportRowSchema], default: [] }
+  },
+  { timestamps: true }
+);
+
+const ProcessingGovtLotMappingRowSchema = new Schema(
+  {
+    rowNo: { type: Number, required: true },
+    systemLotNo: { type: String, required: true },
+    govtLotNo: { type: String, required: true },
+    regCode: { type: String, default: "" },
+    farmerName: { type: String, default: "" },
+    intakeDate: { type: String, default: "" },
+    intakeReceiptNo: { type: String, default: "" },
+    godownName: { type: String, default: "" },
+    stackNo: { type: String, default: "" },
+    bags: { type: Number, default: 0 },
+    netQtyQtl: { type: Number, default: 0 },
+    moisturePercent: { type: Number, default: 0 },
+    remarks: { type: String, default: "" }
+  },
+  { _id: false }
+);
+
+const ProcessingGovtLotMappingBatchSchema = new Schema(
+  {
+    id: { type: String, required: true, unique: true },
+    fileName: { type: String, required: true },
+    importDate: { type: String, required: true },
+    importedBy: { type: String, default: "" },
+    rowCount: { type: Number, required: true, default: 0 },
+    status: { type: String, enum: ["SAVED", "REJECTED"], required: true, default: "SAVED" },
+    rows: { type: [ProcessingGovtLotMappingRowSchema], default: [] }
+  },
+  { timestamps: true }
+);
+
+const ProcessingGovtLotMappingSchema = new Schema(
+  {
+    id: { type: String, required: true, unique: true },
+    batchId: { type: String, required: true, index: true },
+    systemLotNo: { type: String, required: true, unique: true },
+    govtLotNo: { type: String, required: true, unique: true },
+    regCode: { type: String, required: true, index: true },
+    farmerName: { type: String, default: "" },
+    intakeDate: { type: String, default: "" },
+    intakeReceiptNo: { type: String, default: "" },
+    godownName: { type: String, default: "" },
+    stackNo: { type: String, default: "" },
+    bags: { type: Number, default: 0 },
+    netQtyQtl: { type: Number, default: 0 },
+    moisturePercent: { type: Number, default: 0 },
+    sourceType: { type: String, enum: ["ORIGINAL", "ADJUSTED"], required: true },
+    mappedBy: { type: String, default: "" },
+    mappedAt: { type: String, required: true },
+    remarks: { type: String, default: "" }
+  },
+  { timestamps: true }
+);
+
+const ProcessingLotSourceSnapshotRowSchema = new Schema(
+  {
+    srNo: { type: Number, required: true },
+    systemLotNo: { type: String, required: true },
+    govtLotNo: { type: String, default: "" },
+    mappingStatus: { type: String, default: "PENDING" },
+    regCode: { type: String, required: true },
+    farmerName: { type: String, default: "" },
+    village: { type: String, default: "" },
+    district: { type: String, default: "" },
+    expectedYieldQtl: { type: Number, default: 0 },
+    totalNetIntakeQtl: { type: Number, default: 0 },
+    paymentVoucherNo: { type: String, default: "" },
+    govtIntakeDate: { type: String, default: "" },
+    govtIntakeReceiptNo: { type: String, default: "" },
+    warehouseName: { type: String, default: "" },
+    godownName: { type: String, default: "" },
+    stackNumber: { type: String, default: "" },
+    bags: { type: Number, default: 0 },
+    netWeightQtl: { type: Number, default: 0 },
+    moisturePercent: { type: Number, default: 0 },
+    sourceType: { type: String, enum: ["ORIGINAL", "ADJUSTED"], default: "ORIGINAL" },
+    adjustedMark: { type: String, default: "" }
+  },
+  { _id: false }
+);
+
+const ProcessingLotSourceSnapshotSchema = new Schema(
+  {
+    id: { type: String, required: true, unique: true },
+    snapshotDate: { type: String, required: true },
+    savedBy: { type: String, default: "" },
+    rowCount: { type: Number, required: true, default: 0 },
+    mappedCount: { type: Number, required: true, default: 0 },
+    pendingCount: { type: Number, required: true, default: 0 },
+    adjustedCount: { type: Number, required: true, default: 0 },
+    totalBags: { type: Number, required: true, default: 0 },
+    totalQtyQtl: { type: Number, required: true, default: 0 },
+    rows: { type: [ProcessingLotSourceSnapshotRowSchema], default: [] }
+  },
+  { timestamps: true }
+);
+
 RegistrationSchema.index({ seasonKey: 1, cropRegistrationCode: 1 }, { unique: true });
 ReceiptSchema.index({ seasonKey: 1, receiptNo: 1 }, { unique: true });
 StackSchema.index({ godownId: 1, stackNo: 1 }, { unique: true });
+ProcessingLotImportBatchSchema.index({ importDate: -1, createdAt: -1 });
+ProcessingGovtLotMappingBatchSchema.index({ importDate: -1, createdAt: -1 });
+ProcessingLotSourceSnapshotSchema.index({ snapshotDate: -1, createdAt: -1 });
 
 export const UserModel = mongoose.models.User ?? mongoose.model("User", UserSchema);
 export const SeasonModel = mongoose.models.Season ?? mongoose.model("Season", SeasonSchema);
@@ -428,3 +568,15 @@ export const FinancialVoucherModel =
   mongoose.model("FinancialVoucher", FinancialVoucherSchema);
 export const OrganizerPaymentModel =
   mongoose.models.OrganizerPayment ?? mongoose.model("OrganizerPayment", OrganizerPaymentSchema);
+export const ProcessingLotImportBatchModel =
+  mongoose.models.ProcessingLotImportBatch ??
+  mongoose.model("ProcessingLotImportBatch", ProcessingLotImportBatchSchema);
+export const ProcessingGovtLotMappingBatchModel =
+  mongoose.models.ProcessingGovtLotMappingBatch ??
+  mongoose.model("ProcessingGovtLotMappingBatch", ProcessingGovtLotMappingBatchSchema);
+export const ProcessingGovtLotMappingModel =
+  mongoose.models.ProcessingGovtLotMapping ??
+  mongoose.model("ProcessingGovtLotMapping", ProcessingGovtLotMappingSchema);
+export const ProcessingLotSourceSnapshotModel =
+  mongoose.models.ProcessingLotSourceSnapshot ??
+  mongoose.model("ProcessingLotSourceSnapshot", ProcessingLotSourceSnapshotSchema);

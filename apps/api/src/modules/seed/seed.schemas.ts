@@ -78,7 +78,7 @@ export const importRegistrationsSchema = z.object({
   fileName: z.string(),
   seasonLabel: z.string().optional(),
   importPassword: z.string().min(1),
-  registrations: z.array(registrationSchema)
+  registrations: z.array(registrationSchema).min(1, "No farmer registrations were found in the workbook.")
 });
 
 export const createGodownSchema = z.object({
@@ -206,6 +206,53 @@ export const loginSchema = z.object({
   password: z.string().min(1)
 });
 
+const processingLotImportRowSchema = z.object({
+  rowNo: z.number().int().positive(),
+  regCode: safeText.pipe(z.string().min(1)),
+  farmerName: optionalSafeText,
+  lotNumber: safeText.pipe(z.string().min(1)),
+  godownName: safeText.pipe(z.string().min(1)),
+  stackNo: safeText.pipe(z.string().min(1)),
+  bags: z.number().int().positive(),
+  netQtyQtl: z.number().positive().max(200),
+  moisturePercent: z.number().min(0).max(100).optional().default(0),
+  expectedYieldQtl: z.number().nonnegative().optional().default(0),
+  regTotalQtyQtl: z.number().nonnegative().optional().default(0),
+  status: z.enum(["READY", "ERROR"]),
+  remarks: optionalSafeText
+});
+
+export const saveProcessingLotImportSchema = z.object({
+  fileName: safeText.pipe(z.string().min(1)),
+  rows: z.array(processingLotImportRowSchema).min(1).max(5000)
+});
+
+const govtLotMappingRowSchema = z.object({
+  rowNo: z.number().int().positive(),
+  systemLotNo: safeText.pipe(z.string().min(1)),
+  govtLotNo: safeText.pipe(z.string().min(1)),
+  regCode: optionalSafeText,
+  farmerName: optionalSafeText,
+  intakeDate: z.union([isoDate, z.literal("")]).optional().default(""),
+  intakeReceiptNo: optionalSafeText,
+  godownName: optionalSafeText,
+  stackNo: optionalSafeText,
+  bags: z.number().int().nonnegative().optional().default(0),
+  netQtyQtl: z.number().nonnegative().optional().default(0),
+  moisturePercent: z.number().min(0).max(100).optional().default(0),
+  remarks: optionalSafeText
+});
+
+export const saveGovtLotMappingsSchema = z.object({
+  fileName: safeText.pipe(z.string().min(1)),
+  rows: z.array(govtLotMappingRowSchema).min(1).max(5000)
+});
+
+export const govtPvFormatSchema = z.object({
+  godownName: safeText.pipe(z.string().min(1)),
+  reportDate: isoDate
+});
+
 export const backupDatabaseSchema = z.object({
   backupDirectory: z.string().trim().min(1)
 });
@@ -241,6 +288,8 @@ export const reportFilterSchema = z.object({
   toDate: z.union([isoDate, z.literal("")]).optional().default(""),
   crop: z.string().optional().default(""),
   variety: z.string().optional().default(""),
+  scopeCrop: z.string().optional(),
+  scopeVariety: z.string().optional(),
   classStage: z.string().optional().default(""),
   district: z.string().optional().default(""),
   godownId: z.string().optional().default(""),
@@ -274,6 +323,9 @@ export type UpdateFinancialVoucherPaymentInput = z.infer<typeof updateFinancialV
 export type AddOrganizerPaymentInput = z.infer<typeof addOrganizerPaymentSchema>;
 export type UpdateOrganizerPaymentInput = z.infer<typeof updateOrganizerPaymentSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type SaveProcessingLotImportInput = z.infer<typeof saveProcessingLotImportSchema>;
+export type SaveGovtLotMappingsInput = z.infer<typeof saveGovtLotMappingsSchema>;
+export type GovtPvFormatInput = z.infer<typeof govtPvFormatSchema>;
 export type BackupDatabaseInput = z.infer<typeof backupDatabaseSchema>;
 export type RestoreDatabaseInput = z.infer<typeof restoreDatabaseSchema>;
 export type ReportFilterInput = z.infer<typeof reportFilterSchema>;

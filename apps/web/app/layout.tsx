@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./styles.css";
+import "./seedtrace-theme.css";
+import "./integration.css";
 
 export const metadata: Metadata = {
   title: "Krishiv Agri Genetics LLP | Krishiv Seeds",

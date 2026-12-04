@@ -5,6 +5,7 @@ import { mkdir, access, stat, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import bcrypt from "bcryptjs";
+import { calculateNetWeightQtl, compareSeedEntries, matchesSeedScope } from "@krishiv/domain";
 import * as XLSX from "xlsx";
 import type {
   AddOrganizerPaymentInput,
@@ -19,10 +20,13 @@ import type {
   CreateReceiptInput,
   CreateStackInput,
   FinancialVoucherActionInput,
+  GovtPvFormatInput,
   ImportRegistrationsInput,
   LoginInput,
   ReportFilterInput,
   RestoreDatabaseInput,
+  SaveGovtLotMappingsInput,
+  SaveProcessingLotImportInput,
   UpdateOrganizerInput,
   UpdateOrganizerPaymentInput,
   UpdateFinancialVoucherPaymentInput,
@@ -43,6 +47,10 @@ import {
   NonCertificationStockMovementModel,
   OrganizerModel,
   OrganizerPaymentModel,
+  ProcessingGovtLotMappingBatchModel,
+  ProcessingGovtLotMappingModel,
+  ProcessingLotSourceSnapshotModel,
+  ProcessingLotImportBatchModel,
   ReceiptModel,
   RegistrationModel,
   StackAccommodationModel,
@@ -83,7 +91,17 @@ const defaultUsers = [
   }
 ] as const;
 
+const LOT_CAPACITY_QTL = 200;
 const execFileAsync = promisify(execFile);
+const GOVT_PV_AGENCY_NAME = "KRISHIV AGRI GENETICS LLP";
+const GOVT_PV_REGISTRATION_NO = "KTPT-23102";
+const GOVT_PV_SEASON = config.season.label;
+const GOVT_PV_UNIT_NAME = "RSSOCA Unit Kota";
+const GOVT_PV_GODOWN_ADDRESS: Record<string, string> = {
+  "PIYUSH ASSOCIATES": "G264, 265, Agro Food Park -II, Ranpur, Kota (Rajasthan)",
+  "MR OIL INDUSTRIES": "F-43, Agro Food Park -I, Ranpur, Kota (Rajasthan)",
+  "M R OIL INDUSTRIES": "F-43, Agro Food Park -I, Ranpur, Kota (Rajasthan)"
+};
 
 type AppRole = "ADMIN" | "MANAGER" | "USER";
 type ActorUser = { email: string; role: AppRole };
@@ -157,6 +175,21 @@ function roundQtl(value: number): number {
   return Number(value.toFixed(2));
 }
 
+function normalizeGovtPvGodownName(value: string) {
+  return String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+function formatDisplayDate(value: string) {
+  if (!value) {
+    return "";
+  }
+  const [year, month, day] = value.split("-");
+  if (!year || !month || !day) {
+    return value;
+  }
+  return `${day}-${month}-${year}`;
+}
+
 function normalizeOrganizerName(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
@@ -167,10 +200,6 @@ function escapeRegex(value: string): string {
 
 function buildCaseInsensitiveExactRegex(value: string): RegExp {
   return new RegExp(`^${escapeRegex(value)}$`, "i");
-}
-
-function calculateNetWeightQtl(grossWeightQtl: number, noOfBags: number) {
-  return roundQtl(grossWeightQtl - grossWeightQtl * 0.003 - noOfBags * 0.007);
 }
 
 function calculateWeightPerBagKg(netWeightQtl: number, noOfBags: number) {
@@ -241,7 +270,7 @@ function safeBackupRoot() {
 }
 
 function assertSafeBackupPath(inputPath: string) {
-  const resolved = path.resolve(inputPath.trim());
+  const resolved = path.resolve(config.workspaceRoot, inputPath.trim());
   const root = safeBackupRoot();
   if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
     throw new Error(`Backup path must be inside ${root}.`);
@@ -363,6 +392,28 @@ type ReportPreview = {
   fileName: string;
 };
 
+type GovtPvSheetPreview = {
+  title: string;
+  columns: string[];
+  rows: Record<string, string | number>[];
+  totals: Record<string, string | number>;
+};
+
+type GovtPvPreview = {
+  header: {
+    agencyName: string;
+    registrationNo: string;
+    season: string;
+    unitName: string;
+    godownName: string;
+    godownAddress: string;
+    godownLines: string[];
+    reportDate: string;
+  };
+  sheets: GovtPvSheetPreview[];
+  fileName: string;
+};
+
 type BaseReceiptRow = {
   seasonLabel: string;
   receiptNo: string;
@@ -403,6 +454,40 @@ type BaseReceiptRow = {
   discrepancyShiftedQtyQtl: number;
   remarks: string;
   lotCodes: string[];
+};
+
+type GovtPvBaseRow = {
+  cropRegistrationId: string;
+  cropRegistrationCode: string;
+  farmerName: string;
+  fatherName: string;
+  village: string;
+  crop: string;
+  variety: string;
+  classStage: string;
+  certifiedAreaHa: number;
+  expectedYieldQtl: number;
+  fieldPvBags: string;
+  govtIntakeDate: string;
+  govtIntakeReceiptNo: string;
+  receiptDates: string[];
+  receiptNos: string[];
+  moisturePercent: number;
+  actualIntakeBags: number;
+  actualIntakeWeightPerBagKg: number;
+  actualIntakeQtyQtl: number;
+  rawHandledBags: number;
+  rawHandledWeightPerBagKg: number;
+  rawHandledQtyQtl: number;
+  rawHandledBalanceBags: number;
+  rawHandledQtyAvailableQtl: number;
+  lotNo: string;
+  stackNo: string;
+  godownName: string;
+  remarks: string;
+  storedBags: number;
+  storedWeightPerBagKg: number;
+  storedQtyQtl: number;
 };
 
 type FinancialVoucherPreview = {
@@ -878,6 +963,8 @@ export class SeedService {
       JSON.stringify(
         {
           format: "KRISHIV_EJSON_BACKUP_V1",
+          database: config.mongodbDatabase,
+          seasonId: config.season.id,
           createdAt: new Date().toISOString(),
           collections: collectionNames
         },
@@ -900,10 +987,15 @@ export class SeedService {
     } }).EJSON;
     const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as {
       format?: string;
+      database?: string;
+      seasonId?: string;
       collections?: string[];
     };
     if (manifest.format !== "KRISHIV_EJSON_BACKUP_V1" || !Array.isArray(manifest.collections)) {
       throw new Error("Restore folder is not a supported Krishiv JSON backup.");
+    }
+    if (config.season.locked && manifest.seasonId !== config.season.id) {
+      throw new Error(`Select a backup from ${config.season.label}.`);
     }
 
     for (const collectionName of manifest.collections) {
@@ -927,13 +1019,14 @@ export class SeedService {
     await this.ensureCompatibility();
     const rootDirectory = assertSafeBackupPath(input.backupDirectory);
     await mkdir(rootDirectory, { recursive: true });
-    const backupDirectory = path.join(rootDirectory, `krishiv_seed_backup_${timestampForFolder()}`);
+    const backupDirectory = path.join(rootDirectory, `${config.mongodbDatabase}_backup_${timestampForFolder()}`);
     await mkdir(backupDirectory, { recursive: true });
 
     let backupMode = "MONGODUMP";
     try {
       await execFileAsync(resolveMongoTool("mongodump"), [
         `--uri=${config.mongodbUri}`,
+        `--db=${config.mongodbDatabase}`,
         `--out=${backupDirectory}`
       ]);
     } catch (error) {
@@ -968,7 +1061,7 @@ export class SeedService {
 
     let restoreDirectory = providedDirectory;
     const basename = path.basename(providedDirectory).toLowerCase();
-    if (basename === "krishiv_seed") {
+    if (basename === config.mongodbDatabase.toLowerCase()) {
       restoreDirectory = path.dirname(providedDirectory);
     }
 
@@ -976,6 +1069,7 @@ export class SeedService {
     try {
       await execFileAsync(resolveMongoTool("mongorestore"), [
         `--uri=${config.mongodbUri}`,
+        `--nsInclude=${config.mongodbDatabase}.*`,
         "--drop",
         `--dir=${restoreDirectory}`
       ]);
@@ -1059,11 +1153,11 @@ export class SeedService {
 
   async bootstrapCore() {
     await this.ensureDefaultUsers();
-    if ((await GodownModel.countDocuments()) === 0) {
+    if (config.seedDefaultMasters && (await GodownModel.countDocuments()) === 0) {
       await GodownModel.insertMany(defaultGodowns);
     }
 
-    if ((await StackModel.countDocuments()) === 0) {
+    if (config.seedDefaultMasters && (await StackModel.countDocuments()) === 0) {
       await StackModel.insertMany(defaultStacks);
     }
 
@@ -1079,6 +1173,7 @@ export class SeedService {
       godowns,
       stacks,
       organizers,
+      season: config.season,
       features: {
         discrepancyWorkflow: config.enableDiscrepancyWorkflow
       }
@@ -1119,9 +1214,651 @@ export class SeedService {
     };
   }
 
+  async listProcessingLotImports() {
+    await this.ensureDefaultUsers();
+    return ProcessingLotImportBatchModel.find()
+      .sort({ createdAt: -1 })
+      .limit(25)
+      .lean();
+  }
+
+  async saveProcessingLotImport(input: SaveProcessingLotImportInput, actor: ActorUser) {
+    await this.ensureDefaultUsers();
+    const rows = input.rows.map((row) => ({
+      ...row,
+      regCode: String(row.regCode).trim().toUpperCase(),
+      lotNumber: String(row.lotNumber).trim(),
+      status: row.status
+    }));
+    const errorRows = rows.filter((row) => row.status === "ERROR");
+    if (errorRows.length > 0) {
+      throw new Error("Resolve all import row errors before saving processing lot details.");
+    }
+
+    const registrationByCode = new Map(
+      (
+        await RegistrationModel.find(
+          { cropRegistrationCode: { $in: Array.from(new Set(rows.map((row) => row.regCode))) } },
+          { cropRegistrationCode: 1, farmerName: 1, expectedYieldQtl: 1 }
+        ).lean<Array<{ cropRegistrationCode: string; farmerName?: string; expectedYieldQtl?: number }>>()
+      ).map((registration) => [String(registration.cropRegistrationCode).trim().toUpperCase(), registration])
+    );
+
+    const totalByRegCode = rows.reduce((map, row) => {
+      map.set(row.regCode, roundQtl((map.get(row.regCode) ?? 0) + Number(row.netQtyQtl ?? 0)));
+      return map;
+    }, new Map<string, number>());
+
+    const validationErrors: string[] = [];
+    for (const [regCode, totalQtyQtl] of totalByRegCode.entries()) {
+      const registration = registrationByCode.get(regCode);
+      if (!registration) {
+        validationErrors.push(`${regCode}: registration not found`);
+        continue;
+      }
+      const expectedYieldQtl = Number(registration.expectedYieldQtl ?? 0);
+      if (totalQtyQtl > expectedYieldQtl) {
+        validationErrors.push(`${regCode}: ${totalQtyQtl} QTL exceeds expected yield ${expectedYieldQtl} QTL`);
+      }
+    }
+    if (validationErrors.length > 0) {
+      throw new Error(validationErrors.slice(0, 5).join("; "));
+    }
+
+    const rowKeys = rows.map((row) => `${row.regCode}::${row.lotNumber.toUpperCase()}`);
+    if (new Set(rowKeys).size !== rowKeys.length) {
+      throw new Error("Duplicate Reg Code + Lot Number rows found in this import.");
+    }
+
+    const possibleDuplicateBatches = await ProcessingLotImportBatchModel.find({
+      "rows.regCode": { $in: rows.map((row) => row.regCode) }
+    })
+      .select({ id: 1, fileName: 1, rows: 1 })
+      .lean<Array<{ id?: string; fileName?: string; rows?: Array<{ regCode?: string; lotNumber?: string }> }>>();
+    const incomingKeys = new Set(rowKeys);
+    const savedDuplicate = possibleDuplicateBatches.find((batch) =>
+      (batch.rows ?? []).some((row) =>
+        incomingKeys.has(`${String(row.regCode ?? "").trim().toUpperCase()}::${String(row.lotNumber ?? "").trim().toUpperCase()}`)
+      )
+    );
+    if (savedDuplicate) {
+      throw new Error(
+        `One or more Reg Code + Lot Number rows already exist in saved processing import ${
+          savedDuplicate.fileName ?? savedDuplicate.id
+        }.`
+      );
+    }
+
+    const enrichedRows = rows.map((row) => {
+      const registration = registrationByCode.get(row.regCode);
+      const expectedYieldQtl = Number(registration?.expectedYieldQtl ?? row.expectedYieldQtl ?? 0);
+      return {
+        ...row,
+        farmerName: row.farmerName || String(registration?.farmerName ?? ""),
+        expectedYieldQtl,
+        regTotalQtyQtl: roundQtl(totalByRegCode.get(row.regCode) ?? row.regTotalQtyQtl ?? 0),
+        remarks: row.remarks || "Saved"
+      };
+    });
+
+    const readyRows = enrichedRows.filter((row) => row.status === "READY");
+    const batch = await ProcessingLotImportBatchModel.create({
+      id: randomUUID(),
+      fileName: input.fileName,
+      importDate: new Date().toISOString().slice(0, 10),
+      importedBy: actor.email,
+      rowCount: enrichedRows.length,
+      readyCount: readyRows.length,
+      errorCount: enrichedRows.length - readyRows.length,
+      regCodeCount: new Set(enrichedRows.map((row) => row.regCode)).size,
+      totalBags: readyRows.reduce((sum, row) => sum + Number(row.bags ?? 0), 0),
+      totalQtyQtl: roundQtl(readyRows.reduce((sum, row) => sum + Number(row.netQtyQtl ?? 0), 0)),
+      status: "SAVED",
+      rows: enrichedRows
+    });
+
+    await AuditLogModel.create({
+      entityType: "PROCESSING_LOT_IMPORT",
+      entityId: batch.id,
+      action: "CREATED",
+      payload: {
+        fileName: input.fileName,
+        importedBy: actor.email,
+        rowCount: enrichedRows.length
+      }
+    });
+
+    return batch.toObject();
+  }
+
+  private async buildFinalAdjustedProcessingLotSourceRows() {
+    await this.ensureDefaultUsers();
+    const [registrations, receipts, godowns, accommodations, vouchers, mappings] = await Promise.all([
+      RegistrationModel.find().lean<RegistrationRecord[]>(),
+      ReceiptModel.find().lean(),
+      GodownModel.find().lean<Array<{ id: string; name: string }>>(),
+      StackAccommodationModel.find().lean(),
+      FinancialVoucherModel.find().select({ cropRegistrationCode: 1, voucherNo: 1 }).lean<Array<{
+        cropRegistrationCode?: string;
+        voucherNo?: string;
+      }>>(),
+      ProcessingGovtLotMappingModel.find().lean<Array<{
+        systemLotNo: string;
+        govtLotNo: string;
+        regCode?: string;
+        farmerName?: string;
+        intakeDate?: string;
+        intakeReceiptNo?: string;
+        godownName?: string;
+        stackNo?: string;
+        bags?: number;
+        netQtyQtl?: number;
+        moisturePercent?: number;
+      }>>()
+    ]);
+
+    const registrationById = new Map(registrations.map((item) => [item.id, item]));
+    const registrationByCode = new Map(registrations.map((item) => [item.cropRegistrationCode, item]));
+    const godownById = new Map(godowns.map((item) => [item.id, item.name]));
+    const mappingBySystemLotNo = new Map(mappings.map((item) => [item.systemLotNo, item]));
+    const voucherCodeLookup = vouchers.reduce((map, voucher) => {
+      const regCode = String(voucher.cropRegistrationCode ?? "");
+      if (!regCode) {
+        return map;
+      }
+      const current = map.get(regCode) ?? [];
+      current.push(String(voucher.voucherNo ?? ""));
+      map.set(regCode, current.filter(Boolean));
+      return map;
+    }, new Map<string, string[]>());
+
+    type WorkingLotRow = {
+      regNo: string;
+      farmerName: string;
+      warehouseName: string;
+      godownId: string;
+      stackNumber: string;
+      stackKey: string;
+      bags: number;
+      netWeightQtl: number;
+      lotId: string;
+      moistureWeightedTotal: number;
+      mark: string;
+    };
+
+    const lotRows = new Map<string, WorkingLotRow>();
+
+    for (const receipt of receipts) {
+      const registration = registrationById.get(String(receipt.cropRegistrationId ?? ""));
+      if (!registration) {
+        continue;
+      }
+
+      for (const line of receipt.lines ?? []) {
+        const normalizedStackNo = String(line.stackNo ?? "").trim();
+        const lineNet = roundQtl(Number(line.netWeightQtl ?? line.qtyQtl ?? 0));
+        const lineBags = Number(line.noOfBags ?? 0);
+        if (!normalizedStackNo || lineNet <= 0) {
+          continue;
+        }
+        const stackKey = `${line.godownId}::${normalizedStackNo}`;
+        const warehouseName = godownById.get(String(line.godownId ?? "")) ?? "Unknown Godown";
+
+        for (const allocation of line.allocations ?? []) {
+          const allocationQty = roundQtl(Number(allocation.qtyQtl ?? 0));
+          const allocationLotCode = String(
+            allocation.externalLotCode?.trim() || allocation.lotCode || allocation.lotId || ""
+          ).trim();
+          if (allocationQty <= 0 || !allocationLotCode) {
+            continue;
+          }
+          const allocationBags = Math.round(lineBags * (allocationQty / lineNet));
+          const key = `${stackKey}::${allocationLotCode}::${registration.cropRegistrationCode}`;
+          const current =
+            lotRows.get(key) ??
+            {
+              regNo: registration.cropRegistrationCode,
+              farmerName: registration.farmerName,
+              warehouseName,
+              godownId: String(line.godownId ?? ""),
+              stackNumber: normalizedStackNo,
+              stackKey,
+              bags: 0,
+              netWeightQtl: 0,
+              lotId: allocationLotCode,
+              moistureWeightedTotal: 0,
+              mark: ""
+            };
+          current.bags += allocationBags;
+          current.netWeightQtl = roundQtl(current.netWeightQtl + allocationQty);
+          current.moistureWeightedTotal += Number(line.moisturePercent ?? 0) * allocationQty;
+          lotRows.set(key, current);
+        }
+      }
+    }
+
+    const getOrCreateTargetRow = (sourceRow: WorkingLotRow, targetRegNo: string, targetFarmerName: string) => {
+      const targetExistingInSameStack = Array.from(lotRows.values())
+        .filter((row) => row.stackKey === sourceRow.stackKey && row.regNo === targetRegNo)
+        .sort((left, right) =>
+          left.lotId.localeCompare(right.lotId, "en", { numeric: true, sensitivity: "base" })
+        )[0];
+      if (targetExistingInSameStack) {
+        targetExistingInSameStack.mark = "*";
+        return targetExistingInSameStack;
+      }
+
+      const key = `${sourceRow.stackKey}::${sourceRow.lotId}::${targetRegNo}`;
+      const existing = lotRows.get(key);
+      if (existing) {
+        existing.mark = "*";
+        return existing;
+      }
+
+      const created: WorkingLotRow = {
+        regNo: targetRegNo,
+        farmerName: targetFarmerName,
+        warehouseName: sourceRow.warehouseName,
+        godownId: sourceRow.godownId,
+        stackNumber: sourceRow.stackNumber,
+        stackKey: sourceRow.stackKey,
+        bags: 0,
+        netWeightQtl: 0,
+        lotId: sourceRow.lotId,
+        moistureWeightedTotal: 0,
+        mark: "*"
+      };
+      lotRows.set(key, created);
+      return created;
+    };
+
+    for (const adjustment of accommodations) {
+      const stackKey = `${adjustment.godownId}::${String(adjustment.stackNo ?? "").trim()}`;
+      let remainingQty = roundQtl(Number(adjustment.adjustedQtyQtl ?? 0));
+      let remainingBags = Number(adjustment.adjustedBags ?? 0);
+      if (remainingQty <= 0 && remainingBags <= 0) {
+        continue;
+      }
+
+      const sourceRows = Array.from(lotRows.values())
+        .filter(
+          (row) =>
+            row.stackKey === stackKey &&
+            row.regNo === adjustment.sourceRegistrationCode &&
+            row.netWeightQtl > 0
+        )
+        .sort((left, right) =>
+          left.lotId.localeCompare(right.lotId, "en", { numeric: true, sensitivity: "base" })
+        );
+
+      sourceRows.forEach((sourceRow, index) => {
+        if (remainingQty <= 0 && remainingBags <= 0) {
+          return;
+        }
+        const isLast = index === sourceRows.length - 1;
+        const movedQty = isLast ? remainingQty : roundQtl(Math.min(remainingQty, sourceRow.netWeightQtl));
+        const movedBags = isLast
+          ? remainingBags
+          : Math.min(
+              remainingBags,
+              Math.round(
+                Number(adjustment.adjustedBags ?? 0) *
+                  (movedQty / Math.max(Number(adjustment.adjustedQtyQtl ?? 0), 0.01))
+              )
+            );
+        if (movedQty <= 0 && movedBags <= 0) {
+          return;
+        }
+
+        const sourceMoisture =
+          sourceRow.netWeightQtl > 0 ? sourceRow.moistureWeightedTotal / sourceRow.netWeightQtl : 0;
+        sourceRow.netWeightQtl = roundQtl(sourceRow.netWeightQtl - movedQty);
+        sourceRow.bags -= movedBags;
+        sourceRow.moistureWeightedTotal = roundQtl(sourceRow.moistureWeightedTotal - sourceMoisture * movedQty);
+        sourceRow.mark = "*";
+
+        const targetRow = getOrCreateTargetRow(
+          sourceRow,
+          String(adjustment.targetRegistrationCode ?? ""),
+          String(adjustment.targetFarmerName ?? "")
+        );
+        targetRow.netWeightQtl = roundQtl(targetRow.netWeightQtl + movedQty);
+        targetRow.bags += movedBags;
+        targetRow.moistureWeightedTotal = roundQtl(targetRow.moistureWeightedTotal + sourceMoisture * movedQty);
+        targetRow.mark = "*";
+
+        remainingQty = roundQtl(remainingQty - movedQty);
+        remainingBags -= movedBags;
+      });
+    }
+
+    const getLotPrefix = (lotId: string, regNo: string) => {
+      const lotMatch = String(lotId || "").trim().match(/^(.*\/L)\d+$/i);
+      if (lotMatch?.[1]) {
+        return lotMatch[1];
+      }
+      return `${config.season.year}/${regNo}/L`;
+    };
+
+    const capacitySafeRows = new Map<string, WorkingLotRow>();
+    Array.from(lotRows.values())
+      .filter((row) => row.netWeightQtl > 0.0001 || row.bags > 0)
+      .sort((left, right) =>
+        left.lotId.localeCompare(right.lotId, "en", { numeric: true, sensitivity: "base" })
+      )
+      .forEach((row) => {
+        let remainingQty = roundQtl(Math.max(0, row.netWeightQtl));
+        let remainingBags = Math.max(0, row.bags);
+        const totalQty = Math.max(remainingQty, 0.0001);
+        const moisturePercent = row.netWeightQtl > 0 ? row.moistureWeightedTotal / row.netWeightQtl : 0;
+        const systemLotMatch = row.lotId.match(/\/L(\d+)$/i);
+        const lotPrefix = getLotPrefix(row.lotId, row.regNo);
+        let lotNo = Math.max(Number(systemLotMatch?.[1] ?? 1), 1);
+        let splitIndex = 0;
+
+        while (remainingQty > 0.0001 || remainingBags > 0) {
+          const splitQty = remainingQty > LOT_CAPACITY_QTL ? LOT_CAPACITY_QTL : remainingQty;
+          const splitBags =
+            remainingQty <= LOT_CAPACITY_QTL
+              ? remainingBags
+              : Math.round(row.bags * (splitQty / totalQty));
+          const lotId = systemLotMatch
+            ? `${lotPrefix}${lotNo}`
+            : splitIndex === 0
+              ? row.lotId
+              : `${row.lotId}(${splitIndex + 1})`;
+          const key = `${row.stackKey}::${lotId}::${row.regNo}`;
+          const current =
+            capacitySafeRows.get(key) ?? {
+              ...row,
+              bags: 0,
+              netWeightQtl: 0,
+              lotId,
+              moistureWeightedTotal: 0,
+              mark: row.mark
+            };
+          current.bags += splitBags;
+          current.netWeightQtl = roundQtl(current.netWeightQtl + splitQty);
+          current.moistureWeightedTotal = roundQtl(current.moistureWeightedTotal + moisturePercent * splitQty);
+          current.mark = current.mark === "*" || row.mark === "*" ? "*" : "";
+          capacitySafeRows.set(key, current);
+
+          remainingQty = roundQtl(remainingQty - splitQty);
+          remainingBags -= splitBags;
+          lotNo += 1;
+          splitIndex += 1;
+        }
+      });
+
+    return Array.from(capacitySafeRows.values())
+      .filter((row) => row.netWeightQtl > 0.0001 || row.bags > 0)
+      .sort((left, right) => {
+        const warehouseCompare = left.warehouseName.localeCompare(right.warehouseName, "en", {
+          sensitivity: "base"
+        });
+        if (warehouseCompare !== 0) {
+          return warehouseCompare;
+        }
+        const stackCompare = left.stackNumber.localeCompare(right.stackNumber, "en", {
+          numeric: true,
+          sensitivity: "base"
+        });
+        if (stackCompare !== 0) {
+          return stackCompare;
+        }
+        const lotCompare = left.lotId.localeCompare(right.lotId, "en", {
+          numeric: true,
+          sensitivity: "base"
+        });
+        if (lotCompare !== 0) {
+          return lotCompare;
+        }
+        return left.regNo.localeCompare(right.regNo, "en", { numeric: true, sensitivity: "base" });
+      })
+      .map((row, index) => {
+        const registration = registrationByCode.get(row.regNo);
+        const mapping = mappingBySystemLotNo.get(row.lotId);
+        const platformMoisturePercent =
+          row.netWeightQtl > 0 ? roundQtl(row.moistureWeightedTotal / row.netWeightQtl) : 0;
+        return {
+          srNo: index + 1,
+          systemLotNo: row.lotId,
+          govtLotNo: mapping?.govtLotNo ?? "",
+          mappingStatus: mapping ? "MAPPED" : "PENDING",
+          regCode: mapping?.regCode || row.regNo,
+          farmerName: mapping?.farmerName || row.farmerName,
+          cleanFarmerName: row.farmerName,
+          village: registration?.village ?? "",
+          district: registration?.district ?? "",
+          expectedYieldQtl: roundQtl(Number(registration?.expectedYieldQtl ?? 0)),
+          totalNetIntakeQtl: roundQtl(Number(registration?.totalReceivedQtl ?? 0)),
+          paymentVoucherNo: voucherCodeLookup.get(row.regNo)?.join(", ") || "Not Generated",
+          govtIntakeDate: String(mapping?.intakeDate ?? "").trim(),
+          govtIntakeReceiptNo: String(mapping?.intakeReceiptNo ?? "").trim(),
+          warehouseName: mapping?.godownName || row.warehouseName,
+          godownName: mapping?.godownName || row.warehouseName,
+          godownId: row.godownId,
+          stackNumber: mapping?.stackNo || row.stackNumber,
+          bags: Math.max(0, Number(mapping?.bags ?? row.bags)),
+          netWeightQtl: roundQtl(Math.max(0, Number(mapping?.netQtyQtl ?? row.netWeightQtl))),
+          moisturePercent: Number(mapping?.moisturePercent ?? 0) > 0 ? Number(mapping?.moisturePercent) : platformMoisturePercent,
+          sourceType: row.mark === "*" ? "ADJUSTED" : "ORIGINAL",
+          adjustedMark: row.mark
+        };
+      });
+  }
+
+  async getProcessingFinalAdjustedLots() {
+    return this.buildFinalAdjustedProcessingLotSourceRows();
+  }
+
+  async saveProcessingLotSourceSnapshot(actor: ActorUser) {
+    const rows = await this.buildFinalAdjustedProcessingLotSourceRows();
+    const mappedCount = rows.filter((row) => row.mappingStatus === "MAPPED").length;
+    const adjustedCount = rows.filter((row) => row.sourceType === "ADJUSTED").length;
+    const snapshot = await ProcessingLotSourceSnapshotModel.create({
+      id: randomUUID(),
+      snapshotDate: new Date().toISOString().slice(0, 10),
+      savedBy: actor.email,
+      rowCount: rows.length,
+      mappedCount,
+      pendingCount: rows.length - mappedCount,
+      adjustedCount,
+      totalBags: rows.reduce((sum, row) => sum + Number(row.bags ?? 0), 0),
+      totalQtyQtl: roundQtl(rows.reduce((sum, row) => sum + Number(row.netWeightQtl ?? 0), 0)),
+      rows
+    });
+
+    await AuditLogModel.create({
+      entityType: "PROCESSING_LOT_SOURCE_SNAPSHOT",
+      entityId: snapshot.id,
+      action: "CREATED",
+      payload: {
+        savedBy: actor.email,
+        rowCount: rows.length,
+        mappedCount,
+        adjustedCount
+      }
+    });
+
+    return snapshot.toObject();
+  }
+
+  async listProcessingMasterLots() {
+    const sourceRows = await this.buildFinalAdjustedProcessingLotSourceRows();
+    return sourceRows
+      .filter((row) => row.mappingStatus === "MAPPED")
+      .map((row, index) => ({
+        ...row,
+        srNo: index + 1,
+        processingStatus: "READY_FOR_PROCESSING"
+      }));
+  }
+
+  async listProcessingLotSourceSnapshots() {
+    await this.ensureDefaultUsers();
+    return ProcessingLotSourceSnapshotModel.find()
+      .select({
+        rows: 0
+      })
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean();
+  }
+
+  async saveGovtLotMappings(input: SaveGovtLotMappingsInput, actor: ActorUser) {
+    await this.ensureDefaultUsers();
+    const sourceRows = await this.buildFinalAdjustedProcessingLotSourceRows();
+    const sourceBySystemLotNo = new Map(sourceRows.map((row) => [row.systemLotNo, row]));
+    const rows = input.rows.map((row) => ({
+      ...row,
+      systemLotNo: String(row.systemLotNo ?? "").trim(),
+      govtLotNo: String(row.govtLotNo ?? "").trim(),
+      regCode: String(row.regCode ?? "").trim(),
+      farmerName: String(row.farmerName ?? "").trim(),
+      intakeDate: String(row.intakeDate ?? "").trim(),
+      intakeReceiptNo: String(row.intakeReceiptNo ?? "").trim(),
+      godownName: String(row.godownName ?? "").trim(),
+      stackNo: String(row.stackNo ?? "").trim(),
+      bags: Number(row.bags ?? 0),
+      netQtyQtl: Number(row.netQtyQtl ?? 0)
+    }));
+
+    const problems: string[] = [];
+    const systemLotCounts = new Map<string, number>();
+    const govtLotCounts = new Map<string, number>();
+    for (const row of rows) {
+      systemLotCounts.set(row.systemLotNo, (systemLotCounts.get(row.systemLotNo) ?? 0) + 1);
+      govtLotCounts.set(row.govtLotNo.toUpperCase(), (govtLotCounts.get(row.govtLotNo.toUpperCase()) ?? 0) + 1);
+      if (!sourceBySystemLotNo.has(row.systemLotNo)) {
+        problems.push(`Row ${row.rowNo}: system lot not found in final adjusted processing source (${row.systemLotNo}).`);
+      }
+    }
+    for (const [systemLotNo, count] of systemLotCounts.entries()) {
+      if (count > 1) {
+        problems.push(`System lot ${systemLotNo} appears ${count} times in import.`);
+      }
+    }
+    for (const [govtLotNo, count] of govtLotCounts.entries()) {
+      if (count > 1) {
+        problems.push(`Govt lot ${govtLotNo} appears ${count} times in import.`);
+      }
+    }
+
+    const existingBySystem = await ProcessingGovtLotMappingModel.find({
+      systemLotNo: { $in: rows.map((row) => row.systemLotNo) }
+    }).lean<Array<{ systemLotNo: string; govtLotNo: string }>>();
+    const existingByGovt = await ProcessingGovtLotMappingModel.find({
+      govtLotNo: { $in: rows.map((row) => row.govtLotNo) }
+    }).lean<Array<{ systemLotNo: string; govtLotNo: string }>>();
+
+    for (const existing of existingBySystem) {
+      const incoming = rows.find((row) => row.systemLotNo === existing.systemLotNo);
+      if (incoming && incoming.govtLotNo !== existing.govtLotNo) {
+        problems.push(
+          `System lot ${existing.systemLotNo} is already mapped to govt lot ${existing.govtLotNo}.`
+        );
+      }
+    }
+    for (const existing of existingByGovt) {
+      const incoming = rows.find((row) => row.govtLotNo === existing.govtLotNo);
+      if (incoming && incoming.systemLotNo !== existing.systemLotNo) {
+        problems.push(
+          `Govt lot ${existing.govtLotNo} is already mapped to system lot ${existing.systemLotNo}.`
+        );
+      }
+    }
+
+    if (problems.length > 0) {
+      return {
+        success: false,
+        savedCount: 0,
+        problems
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const batch = await ProcessingGovtLotMappingBatchModel.create({
+      id: randomUUID(),
+      fileName: input.fileName,
+      importDate: nowIso.slice(0, 10),
+      importedBy: actor.email,
+      rowCount: rows.length,
+      status: "SAVED",
+      rows
+    });
+
+    await ProcessingGovtLotMappingModel.bulkWrite(
+      rows.map((row) => {
+        const source = sourceBySystemLotNo.get(row.systemLotNo);
+        return {
+          updateOne: {
+            filter: { systemLotNo: row.systemLotNo },
+            update: {
+              $setOnInsert: { id: randomUUID() },
+              $set: {
+                batchId: batch.id,
+                systemLotNo: row.systemLotNo,
+                govtLotNo: row.govtLotNo,
+                regCode: row.regCode || source?.regCode || "",
+                farmerName: row.farmerName || source?.cleanFarmerName || source?.farmerName || "",
+                intakeDate: row.intakeDate || source?.govtIntakeDate || "",
+                intakeReceiptNo: row.intakeReceiptNo || source?.govtIntakeReceiptNo || "",
+                godownName: row.godownName || source?.godownName || "",
+                stackNo: row.stackNo || source?.stackNumber || "",
+                bags: row.bags > 0 ? row.bags : (source?.bags ?? 0),
+                netQtyQtl: row.netQtyQtl > 0 ? row.netQtyQtl : (source?.netWeightQtl ?? 0),
+                moisturePercent: Number(row.moisturePercent ?? 0) > 0 ? Number(row.moisturePercent) : (source?.moisturePercent ?? 0),
+                sourceType: source?.sourceType ?? "ORIGINAL",
+                mappedBy: actor.email,
+                mappedAt: nowIso,
+                remarks: row.remarks
+              }
+            },
+            upsert: true
+          }
+        };
+      })
+    );
+
+    await AuditLogModel.create({
+      entityType: "PROCESSING_GOVT_LOT_MAPPING",
+      entityId: batch.id,
+      action: "CREATED",
+      payload: {
+        fileName: input.fileName,
+        importedBy: actor.email,
+        rowCount: rows.length
+      }
+    });
+
+    return {
+      success: true,
+      savedCount: rows.length,
+      problems: [],
+      batch: batch.toObject()
+    };
+  }
+
   async importRegistrations(input: ImportRegistrationsInput) {
     if (input.importPassword !== config.importAdminPassword) {
       throw new Error("Import authorization password is invalid.");
+    }
+    if (config.season.locked && input.registrations.some((registration) => {
+      const season = registration.season.trim().toUpperCase().replace(/^KHAREEF$/, "KHARIF");
+      return season !== config.season.code || registration.year.trim() !== config.season.year;
+    })) {
+      throw new Error(`Import registrations for ${config.season.label} only.`);
+    }
+    if (config.season.locked) {
+      input = {
+        ...input,
+        registrations: input.registrations.map((registration) => ({
+          ...registration,
+          season: config.season.code,
+          year: config.season.year
+        }))
+      };
     }
     const importBatch = await ImportBatchModel.create({
       fileName: input.fileName,
@@ -2132,7 +2869,7 @@ export class SeedService {
 
       const stack = await this.ensureStack(godown.id, line.stackNo, session);
 
-        const netWeightQtl = calculateNetWeightQtl(line.grossWeightQtl, line.noOfBags);
+        const netWeightQtl = calculateNetWeightQtl(line.grossWeightQtl, line.noOfBags, registration.crop);
         const weightPerBagKg = calculateWeightPerBagKg(netWeightQtl, line.noOfBags);
 
         const expectedAvailableBalance = roundQtl(registrationState.balanceQtl);
@@ -3381,7 +4118,9 @@ export class SeedService {
       ]);
 
     const registrationById = new Map(registrations.map((item) => [item.id, item]));
-    const lotCodesById = new Map(lots.map((lot) => [lot.id, lot.lotCode]));
+    const lotCodesById = new Map(
+      lots.map((lot) => [lot.id, lot.externalLotCode?.trim() || lot.lotCode])
+    );
     const godownById = new Map(godowns.map((item) => [item.id, item.name]));
     const shiftQtyByDiscrepancyId = new Map<string, number>();
 
@@ -3460,7 +4199,8 @@ export class SeedService {
             line.allocations
               .map(
                 (allocation: (typeof line.allocations)[number]) =>
-                  lotCodesById.get(allocation.lotId) ?? allocation.lotCode
+                  allocation.externalLotCode?.trim() ||
+                  (lotCodesById.get(allocation.lotId) ?? allocation.lotCode)
               )
               .filter(Boolean)
           )
@@ -3517,6 +4257,9 @@ export class SeedService {
     }
 
     return rows.filter((row) => {
+      if (!matchesSeedScope(row, { crop: filters.scopeCrop, variety: filters.scopeVariety })) {
+        return false;
+      }
       if (filters.season?.trim() && row.seasonLabel !== filters.season.trim()) {
         return false;
       }
@@ -3566,7 +4309,7 @@ export class SeedService {
       }
 
       return true;
-    });
+    }).sort(compareSeedEntries);
   }
 
   private buildPreviewFromRows(
@@ -4230,6 +4973,387 @@ export class SeedService {
     }
 
     return workbook;
+  }
+
+  private async buildGovtPvBaseRows(input: GovtPvFormatInput) {
+    const [processingRows, registrations, receipts, lots] = await Promise.all([
+      this.listProcessingMasterLots(),
+      RegistrationModel.find().lean(),
+      ReceiptModel.find().lean(),
+      LotModel.find().lean()
+    ]);
+
+    const selectedGodown = normalizeGovtPvGodownName(input.godownName);
+    const isAllGodowns = selectedGodown === "ALL";
+    const filteredProcessingRows = processingRows.filter((row) =>
+      isAllGodowns ? true : normalizeGovtPvGodownName(row.godownName || row.warehouseName) === selectedGodown
+    );
+
+    const registrationByCode = new Map(
+      registrations.map((registration) => [String(registration.cropRegistrationCode).trim(), registration])
+    );
+    const lotCodeById = new Map(
+      lots.map((lot) => [String(lot.id), String(lot.externalLotCode?.trim() || lot.lotCode)])
+    );
+
+    const intakeBySystemLot = new Map<
+      string,
+      {
+        dates: Set<string>;
+        receiptNos: Set<string>;
+        qtyQtl: number;
+        bags: number;
+        moistureWeightedTotal: number;
+        weightPerBagWeightedTotal: number;
+      }
+    >();
+
+    for (const receipt of receipts) {
+      for (const line of receipt.lines) {
+        for (const allocation of line.allocations) {
+          const systemLotNo = String(
+            allocation.externalLotCode?.trim() || lotCodeById.get(String(allocation.lotId)) || allocation.lotCode || ""
+          ).trim();
+          if (!systemLotNo) {
+            continue;
+          }
+          const allocationQtyQtl = roundQtl(Number(allocation.qtyQtl ?? 0));
+          if (allocationQtyQtl <= 0) {
+            continue;
+          }
+          const weightPerBagKg = roundQtl(Number(line.weightPerBagKg ?? 0));
+          const proportionalBags =
+            weightPerBagKg > 0
+              ? Math.max(0, Math.round((allocationQtyQtl * 100) / weightPerBagKg))
+              : Math.max(0, Math.round(Number(line.noOfBags ?? 0)));
+
+          const current = intakeBySystemLot.get(systemLotNo) ?? {
+            dates: new Set<string>(),
+            receiptNos: new Set<string>(),
+            qtyQtl: 0,
+            bags: 0,
+            moistureWeightedTotal: 0,
+            weightPerBagWeightedTotal: 0
+          };
+
+          current.dates.add(String(receipt.receiptDate ?? ""));
+          current.receiptNos.add(String(receipt.receiptNo ?? ""));
+          current.qtyQtl = roundQtl(current.qtyQtl + allocationQtyQtl);
+          current.bags += proportionalBags;
+          current.moistureWeightedTotal = roundQtl(
+            current.moistureWeightedTotal + Number(line.moisturePercent ?? 0) * allocationQtyQtl
+          );
+          current.weightPerBagWeightedTotal = roundQtl(
+            current.weightPerBagWeightedTotal + weightPerBagKg * allocationQtyQtl
+          );
+          intakeBySystemLot.set(systemLotNo, current);
+        }
+      }
+    }
+
+    const rows: GovtPvBaseRow[] = filteredProcessingRows.map((row) => {
+      const registration = registrationByCode.get(String(row.regCode).trim());
+      const intake = intakeBySystemLot.get(String(row.systemLotNo).trim());
+      const actualQtyQtl =
+        intake && intake.qtyQtl > 0 ? roundQtl(intake.qtyQtl) : roundQtl(Number(row.netWeightQtl ?? 0));
+      const actualBags = intake && intake.bags > 0 ? intake.bags : Math.max(0, Number(row.bags ?? 0));
+      const actualWeightPerBagKg =
+        intake && intake.qtyQtl > 0
+          ? roundQtl(intake.weightPerBagWeightedTotal / intake.qtyQtl)
+          : actualBags > 0
+            ? roundQtl((actualQtyQtl * 100) / actualBags)
+            : 0;
+      const moisturePercent =
+        intake && intake.qtyQtl > 0
+          ? roundQtl(intake.moistureWeightedTotal / intake.qtyQtl)
+          : roundQtl(Number(row.moisturePercent ?? 0));
+
+      return {
+        cropRegistrationId: String(registration?.id ?? ""),
+        cropRegistrationCode: String(row.regCode ?? ""),
+        farmerName: String(registration?.farmerName ?? row.farmerName ?? ""),
+        fatherName: String(registration?.fatherName ?? ""),
+        village: String(registration?.village ?? row.village ?? ""),
+        crop: String(registration?.crop ?? ""),
+        variety: String(registration?.variety ?? ""),
+        classStage: String(registration?.classStage ?? ""),
+        certifiedAreaHa: roundQtl(Number(registration?.certifiedAreaHa ?? 0)),
+        expectedYieldQtl: roundQtl(Number(registration?.expectedYieldQtl ?? row.expectedYieldQtl ?? 0)),
+        fieldPvBags: "",
+        govtIntakeDate: String(row.govtIntakeDate ?? "").trim(),
+        govtIntakeReceiptNo: String(row.govtIntakeReceiptNo ?? "").trim(),
+        receiptDates: Array.from(intake?.dates ?? []).filter(Boolean).sort(),
+        receiptNos: Array.from(intake?.receiptNos ?? []).filter(Boolean).sort(),
+        actualIntakeBags: actualBags,
+        actualIntakeWeightPerBagKg: actualWeightPerBagKg,
+        actualIntakeQtyQtl: actualQtyQtl,
+        rawHandledBags: actualBags,
+        rawHandledWeightPerBagKg: actualWeightPerBagKg,
+        rawHandledQtyQtl: actualQtyQtl,
+        rawHandledBalanceBags: actualBags,
+        rawHandledQtyAvailableQtl: actualQtyQtl,
+        moisturePercent,
+        lotNo: String(row.govtLotNo || row.systemLotNo || ""),
+        stackNo: String(row.stackNumber ?? ""),
+        godownName: String(row.godownName || row.warehouseName || ""),
+        remarks: String(row.sourceType === "ADJUSTED" ? "Adjusted lot position" : ""),
+        storedBags: Math.max(0, Number(row.bags ?? 0)),
+        storedWeightPerBagKg:
+          Number(row.bags ?? 0) > 0 ? roundQtl((Number(row.netWeightQtl ?? 0) * 100) / Number(row.bags ?? 0)) : 0,
+        storedQtyQtl: roundQtl(Number(row.netWeightQtl ?? 0))
+      };
+    });
+
+    return rows.sort((left, right) => {
+      const godownCompare = left.godownName.localeCompare(right.godownName, "en", { sensitivity: "base" });
+      if (godownCompare !== 0) return godownCompare;
+      const cropCompare = left.crop.localeCompare(right.crop, "en", { sensitivity: "base" });
+      if (cropCompare !== 0) return cropCompare;
+      const varietyCompare = left.variety.localeCompare(right.variety, "en", { sensitivity: "base" });
+      if (varietyCompare !== 0) return varietyCompare;
+      const classCompare = left.classStage.localeCompare(right.classStage, "en", { sensitivity: "base" });
+      if (classCompare !== 0) return classCompare;
+      return left.cropRegistrationCode.localeCompare(right.cropRegistrationCode, "en", {
+        sensitivity: "base",
+        numeric: true
+      });
+    });
+  }
+
+  private buildGovtPvPreview(input: GovtPvFormatInput, rows: GovtPvBaseRow[]): GovtPvPreview {
+    const normalizedGodown = normalizeGovtPvGodownName(input.godownName);
+    const isAllGodowns = normalizedGodown === "ALL";
+    const uniqueGodowns = Array.from(new Set(rows.map((row) => row.godownName).filter(Boolean))).sort((left, right) =>
+      left.localeCompare(right, "en", { sensitivity: "base" })
+    );
+    const godownLines = (isAllGodowns ? uniqueGodowns : [input.godownName]).map((godownName, index) => {
+      const normalized = normalizeGovtPvGodownName(godownName);
+      const address = GOVT_PV_GODOWN_ADDRESS[normalized] ?? "";
+      return `${index + 1}. ${godownName}${address ? ` - ${address}` : ""}`;
+    });
+    const godownAddress = isAllGodowns
+      ? godownLines.join(" | ")
+      : GOVT_PV_GODOWN_ADDRESS[normalizedGodown] ?? "";
+
+    const godownWiseRows = rows.map((row, index) => ({
+      "S.No.": index + 1,
+      Godown: row.godownName,
+      Crop: row.crop,
+      Variety: row.variety,
+      "Class Of Seed & Stage": row.classStage,
+      "Name of Seed grower": row.farmerName,
+      "Father’s name/ Husband Name": row.fatherName,
+      Village: row.village,
+      "Exp. Yield (Qtl.)": row.expectedYieldQtl,
+      "Date of Intake": row.govtIntakeDate ? formatDisplayDate(row.govtIntakeDate) : row.receiptDates.map(formatDisplayDate).join(", "),
+      "Moisture %": row.moisturePercent,
+      "Actual Intake Bags": row.actualIntakeBags,
+      "Weight per bag (Kg)": row.actualIntakeWeightPerBagKg,
+      "Actual Intake Qty (Qtls)": row.actualIntakeQtyQtl,
+      "Farmer identification Code": row.cropRegistrationCode,
+      "Stored Bags": row.storedBags,
+      "Stored Weight per bag (Kg)": row.storedWeightPerBagKg,
+      "Stored Qty (Qtls)": row.storedQtyQtl,
+      "Block/Stack No.": row.stackNo,
+      Remarks: row.remarks || "-"
+    }));
+
+    const farmerWiseRows = rows.map((row, index) => ({
+      "S.No.": index + 1,
+      Crop: row.crop,
+      Variety: row.variety,
+      "Class & Stage": row.classStage,
+      "Name of Seed grower": row.farmerName,
+      "Father’s name/ Husband Name": row.fatherName,
+      Village: row.village,
+      "Area Offered (Ha.)": row.certifiedAreaHa,
+      "Exp. Yield (Qtl.)": row.expectedYieldQtl,
+      "No. of Bags as per Field P.V.": row.fieldPvBags,
+      "Date of Intake": row.govtIntakeDate ? formatDisplayDate(row.govtIntakeDate) : row.receiptDates.map(formatDisplayDate).join(", "),
+      "Intake Receipt No.": row.govtIntakeReceiptNo || row.receiptNos.join(", "),
+      "Moisture %": row.moisturePercent,
+      "No. of Bags": row.actualIntakeBags,
+      "Total Quantity (Qtls)": row.actualIntakeQtyQtl,
+      "Farmer identification Code": row.cropRegistrationCode,
+      "Lot No.": row.lotNo,
+      "Stack No./ Block": row.stackNo,
+      Godown: row.godownName,
+      Remarks: row.remarks || "-"
+    }));
+
+    const summaryMap = new Map<
+      string,
+      {
+        crop: string;
+        variety: string;
+        classStage: string;
+        expectedYieldQtl: number;
+        actualBags: number;
+        actualWeightTotal: number;
+        actualQtyQtl: number;
+        storedBags: number;
+        storedWeightTotal: number;
+        storedQtyQtl: number;
+      }
+    >();
+
+    for (const row of rows) {
+      const key = `${row.crop}|${row.variety}|${row.classStage}`;
+      const current = summaryMap.get(key) ?? {
+        crop: row.crop,
+        variety: row.variety,
+        classStage: row.classStage,
+        expectedYieldQtl: 0,
+        actualBags: 0,
+        actualWeightTotal: 0,
+        actualQtyQtl: 0,
+        storedBags: 0,
+        storedWeightTotal: 0,
+        storedQtyQtl: 0
+      };
+      current.expectedYieldQtl = roundQtl(current.expectedYieldQtl + row.expectedYieldQtl);
+      current.actualBags += row.actualIntakeBags;
+      current.actualWeightTotal = roundQtl(
+        current.actualWeightTotal + row.actualIntakeWeightPerBagKg * row.actualIntakeQtyQtl
+      );
+      current.actualQtyQtl = roundQtl(current.actualQtyQtl + row.actualIntakeQtyQtl);
+      current.storedBags += row.storedBags;
+      current.storedWeightTotal = roundQtl(
+        current.storedWeightTotal + row.storedWeightPerBagKg * row.storedQtyQtl
+      );
+      current.storedQtyQtl = roundQtl(current.storedQtyQtl + row.storedQtyQtl);
+      summaryMap.set(key, current);
+    }
+
+    const summaryRows = Array.from(summaryMap.values()).map((row, index) => ({
+      "S.No.": index + 1,
+      Crop: row.crop,
+      Variety: row.variety,
+      "Class of Seed & Stage": row.classStage,
+      "Exp. Yield": row.expectedYieldQtl,
+      "Actual intake No. of Bags": row.actualBags,
+      "Actual intake Weight per bag": row.actualBags > 0 ? roundQtl((row.actualQtyQtl * 100) / row.actualBags) : 0,
+      "Actual intake Total Quantity": row.actualQtyQtl,
+      "Raw seed handled No. of bags": row.actualBags,
+      "Raw seed handled Weight per bag": row.actualBags > 0 ? roundQtl((row.actualQtyQtl * 100) / row.actualBags) : 0,
+      "Raw seed handled Quantity": row.actualQtyQtl,
+      "Balance bags available": row.actualBags,
+      "Quantity available": row.actualQtyQtl,
+      "Graded seed No. of bags": "",
+      "Graded seed Weight per bag": "",
+      "Graded seed quantity": "",
+      "Packing size": "",
+      "Advance tag/bulk pack": "",
+      "Stored in Godown No.": input.godownName,
+      Remarks: ""
+    }));
+
+    return {
+      header: {
+        agencyName: GOVT_PV_AGENCY_NAME,
+        registrationNo: GOVT_PV_REGISTRATION_NO,
+        season: GOVT_PV_SEASON,
+        unitName: GOVT_PV_UNIT_NAME,
+        godownName: input.godownName,
+        godownAddress: godownAddress,
+        godownLines,
+        reportDate: input.reportDate
+      },
+      sheets: [
+        {
+          title: "Godown Wise Detail",
+          columns: Object.keys(godownWiseRows[0] ?? { "S.No.": 1 }),
+          rows: godownWiseRows,
+          totals: {
+            "Total Rows": godownWiseRows.length,
+            "Total Intake Bags": rows.reduce((sum, row) => sum + row.actualIntakeBags, 0),
+            "Total Intake Qty (Qtls)": roundQtl(rows.reduce((sum, row) => sum + row.actualIntakeQtyQtl, 0)),
+            "Total Stored Qty (Qtls)": roundQtl(rows.reduce((sum, row) => sum + row.storedQtyQtl, 0))
+          }
+        },
+        {
+          title: "Farmer Wise Detail",
+          columns: Object.keys(farmerWiseRows[0] ?? { "S.No.": 1 }),
+          rows: farmerWiseRows,
+          totals: {
+            "Total Rows": farmerWiseRows.length,
+            "Total Intake Bags": rows.reduce((sum, row) => sum + row.actualIntakeBags, 0),
+            "Total Intake Qty (Qtls)": roundQtl(rows.reduce((sum, row) => sum + row.actualIntakeQtyQtl, 0))
+          }
+        },
+        {
+          title: "Summary",
+          columns: Object.keys(summaryRows[0] ?? { "S.No.": 1 }),
+          rows: summaryRows,
+          totals: {
+            "Total Summary Rows": summaryRows.length,
+            "Total Expected Yield (Qtls)": roundQtl(rows.reduce((sum, row) => sum + row.expectedYieldQtl, 0)),
+            "Total Intake Qty (Qtls)": roundQtl(rows.reduce((sum, row) => sum + row.actualIntakeQtyQtl, 0)),
+            "Total Stored Qty (Qtls)": roundQtl(rows.reduce((sum, row) => sum + row.storedQtyQtl, 0))
+          }
+        }
+      ],
+      fileName: `govt-pv-${input.godownName.toLowerCase().replace(/[^a-z0-9]+/gi, "-")}-${input.reportDate}.xlsx`
+    };
+  }
+
+  private buildGovtPvWorkbook(preview: GovtPvPreview) {
+    const workbook = XLSX.utils.book_new();
+
+    for (const sheet of preview.sheets) {
+      const rows: Array<Array<string | number>> = [
+        ["RAJASTHAN STATE SEED & ORGANIC CERTIFICATION AGENCY, JAIPUR"],
+        ["Pant Krishi Bhawan, Janpath, Jaipur-302005"],
+        [sheet.title === "Summary" ? "Summary Report of Physical Verification of Raw Seed" : "Physical Verification report"],
+        [preview.header.unitName],
+        [`Name of Seed Production Agency: ${preview.header.agencyName}`, "", "", `Registration no: ${preview.header.registrationNo}`],
+        [`Season: ${preview.header.season}`, "", "", `Report Date: ${formatDisplayDate(preview.header.reportDate)}`],
+        []
+      ];
+
+      if (preview.header.godownName.trim().toUpperCase() === "ALL") {
+        rows.splice(rows.length - 1, 0, ["Name of Godown(s):"]);
+        for (const line of preview.header.godownLines) {
+          rows.splice(rows.length - 1, 0, [line]);
+        }
+      } else {
+        rows.splice(
+          rows.length - 1,
+          0,
+          [`Name of Godown - ${preview.header.godownName}`, "", "", `Address - ${preview.header.godownAddress}`]
+        );
+      }
+
+      rows.push(sheet.columns);
+      for (const row of sheet.rows) {
+        rows.push(sheet.columns.map((column) => row[column] ?? ""));
+      }
+      rows.push([]);
+      rows.push(["Totals"]);
+      for (const [key, value] of Object.entries(sheet.totals)) {
+        rows.push([key, value]);
+      }
+
+      const worksheet = XLSX.utils.aoa_to_sheet(rows);
+      XLSX.utils.book_append_sheet(workbook, worksheet, sheet.title.slice(0, 31));
+    }
+
+    return workbook;
+  }
+
+  async previewGovtPvFormats(input: GovtPvFormatInput) {
+    const rows = await this.buildGovtPvBaseRows(input);
+    return this.buildGovtPvPreview(input, rows);
+  }
+
+  async exportGovtPvFormats(input: GovtPvFormatInput) {
+    const preview = await this.previewGovtPvFormats(input);
+    const workbook = this.buildGovtPvWorkbook(preview);
+    const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "buffer" });
+    return {
+      fileName: preview.fileName,
+      content: buffer
+    };
   }
 
   async previewReport(filters: ReportFilterInput) {

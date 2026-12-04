@@ -13,10 +13,13 @@ import {
   createReceiptSchema,
   createStackSchema,
   financialVoucherActionSchema,
+  govtPvFormatSchema,
   importRegistrationsSchema,
   loginSchema,
   reportFilterSchema,
   restoreDatabaseSchema,
+  saveGovtLotMappingsSchema,
+  saveProcessingLotImportSchema,
   stackAccommodationActionSchema,
   updateOrganizerPaymentSchema,
   updateOrganizerSchema,
@@ -101,6 +104,110 @@ export async function registerSeedRoutes(app: FastifyInstance) {
     return seedService.bootstrapOperational();
   });
 
+  app.get("/api/seed/processing/lot-imports", async (request, reply) => {
+    const denied = await requireRoles(request, reply, ["ADMIN", "MANAGER", "USER"]);
+    if ((denied as { statusCode?: number } | undefined)?.statusCode) {
+      return denied;
+    }
+    return seedService.listProcessingLotImports();
+  });
+
+  app.get("/api/seed/processing/final-adjusted-lots", async (request, reply) => {
+    const denied = await requireRoles(request, reply, ["ADMIN", "MANAGER", "USER"]);
+    if ((denied as { statusCode?: number } | undefined)?.statusCode) {
+      return denied;
+    }
+    return seedService.getProcessingFinalAdjustedLots();
+  });
+
+  app.get("/api/seed/processing/final-adjusted-lots/snapshots", async (request, reply) => {
+    const denied = await requireRoles(request, reply, ["ADMIN", "MANAGER", "USER"]);
+    if ((denied as { statusCode?: number } | undefined)?.statusCode) {
+      return denied;
+    }
+    return seedService.listProcessingLotSourceSnapshots();
+  });
+
+  app.get("/api/seed/processing/master-lots", async (request, reply) => {
+    const denied = await requireRoles(request, reply, ["ADMIN", "MANAGER", "USER"]);
+    if ((denied as { statusCode?: number } | undefined)?.statusCode) {
+      return denied;
+    }
+    return seedService.listProcessingMasterLots();
+  });
+
+  app.post("/api/seed/processing/final-adjusted-lots/snapshots", async (request, reply) => {
+    const denied = await requireRoles(request, reply, ["ADMIN", "MANAGER"]);
+    if ((denied as { statusCode?: number } | undefined)?.statusCode) {
+      return denied;
+    }
+    const actor = denied as {
+      user: { email: string; role: AppRole };
+    };
+    return seedService.saveProcessingLotSourceSnapshot(actor.user);
+  });
+
+  app.post("/api/seed/processing/govt-lot-mappings", async (request, reply) => {
+    const denied = await requireRoles(request, reply, ["ADMIN", "MANAGER"]);
+    if ((denied as { statusCode?: number } | undefined)?.statusCode) {
+      return denied;
+    }
+    const parsed = saveGovtLotMappingsSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send(parsed.error.flatten());
+    }
+    const actor = denied as {
+      user: { email: string; role: AppRole };
+    };
+    return seedService.saveGovtLotMappings(parsed.data, actor.user);
+  });
+
+  app.post("/api/seed/processing/govt-pv/preview", async (request, reply) => {
+    const denied = await requireRoles(request, reply, ["ADMIN", "MANAGER", "USER"]);
+    if ((denied as { statusCode?: number } | undefined)?.statusCode) {
+      return denied;
+    }
+    const parsed = govtPvFormatSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send(parsed.error.flatten());
+    }
+    return seedService.previewGovtPvFormats(parsed.data);
+  });
+
+  app.post("/api/seed/processing/govt-pv/export", async (request, reply) => {
+    const denied = await requireRoles(request, reply, ["ADMIN", "MANAGER", "USER"]);
+    if ((denied as { statusCode?: number } | undefined)?.statusCode) {
+      return denied;
+    }
+    const parsed = govtPvFormatSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send(parsed.error.flatten());
+    }
+
+    const exportFile = await seedService.exportGovtPvFormats(parsed.data);
+    reply.header(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    reply.header("Content-Disposition", `attachment; filename=\"${exportFile.fileName}\"`);
+    return reply.send(exportFile.content);
+  });
+
+  app.post("/api/seed/processing/lot-imports", async (request, reply) => {
+    const denied = await requireRoles(request, reply, ["ADMIN", "MANAGER"]);
+    if ((denied as { statusCode?: number } | undefined)?.statusCode) {
+      return denied;
+    }
+    const parsed = saveProcessingLotImportSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send(parsed.error.flatten());
+    }
+    const actor = denied as {
+      user: { email: string; role: AppRole };
+    };
+    return seedService.saveProcessingLotImport(parsed.data, actor.user);
+  });
+
   app.post("/api/seed/import/registrations", async (request, reply) => {
     const denied = await requireRoles(request, reply, ["ADMIN"]);
     if ((denied as { statusCode?: number } | undefined)?.statusCode) {
@@ -108,7 +215,10 @@ export async function registerSeedRoutes(app: FastifyInstance) {
     }
     const parsed = importRegistrationsSchema.safeParse(request.body);
     if (!parsed.success) {
-      return reply.status(400).send(parsed.error.flatten());
+      const message = parsed.error.issues.slice(0, 3)
+        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+        .join("; ");
+      return reply.status(400).send({ message: `Farmer master validation failed: ${message}`, ...parsed.error.flatten() });
     }
     return seedService.importRegistrations(parsed.data);
   });

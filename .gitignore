@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.next-*/
 dist/
 build/
 coverage/
@@ -29,3 +30,12 @@ Thumbs.db
 .claude/
 
 .vercel
+
+# Local account secrets, migration evidence and generated operator data
+private/
+test-results/
+docs/netlify-combined-release.json
+docs/ui-evidence/
+seedtrace-review-*/
+apps/web/vendor/workspace.html
+unified-cutover.json
