@@ -1,0 +1,23 @@
+name: Seed and dispatch checks
+on:
+  push:
+    branches: [main, migration/seed-dispatch-vercel]
+  pull_request:
+    branches: [main]
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck --workspace @krishiv/web
+      - run: npm run test:unified --workspace @krishiv/web
+      - run: npm audit --omit=dev --workspace @krishiv/web --audit-level=high
+      - run: npm run build:backend --workspace @krishiv/web
+      - run: npm run build --workspace @krishiv/web

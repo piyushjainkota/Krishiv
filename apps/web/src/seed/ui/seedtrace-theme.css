@@ -1,0 +1,254 @@
+/* SATHI / SeedTrace visual reference, scoped to the operational application. */
+.appShell,
+.loginShell {
+  --bg: #eeeeee;
+  --panel: #ffffff;
+  --panel-soft: #faf8f4;
+  --sidebar: #faf7f1;
+  --line: #ded7ce;
+  --text: #292522;
+  --muted: #6e737c;
+  --brand: #ae4b16;
+  --brand-dark: #502000;
+  --brand-soft: #fff0de;
+  --success: #24784c;
+  --warning: #926100;
+  --danger: #b43636;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size:max(12px,13px);
+  line-height: 1.45;
+}
+
+.appShell { --portal-sidebar-width: 230px; }
+.appShell :is(button, a, input, select, textarea):focus-visible,
+.loginShell :is(button, a, input):focus-visible { outline: 3px solid #2563a6; outline-offset: 3px; }
+.portalIcon { width: 21px; height: 21px; flex: 0 0 auto; }
+.portalVisuallyHidden,
+.portalSkipLink:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.portalSkipLink:focus { position: fixed; top: 6px; left: 10px; z-index: 120; padding: 10px; background: white; color: #292522; }
+
+.portalTopBar.topBar { position: relative; z-index: 70; height: 50px; min-height: 50px; padding: 0; gap: 0; background: #b34d19; color: white; flex-direction: row; align-items: stretch; justify-content: flex-start; }
+.portalWordmark { display: flex; align-items: center; justify-content: center; gap: 5px; width: 230px; flex: 0 0 230px; background: #923b17; color: #fff; text-decoration: none; font-size:max(12px,20px); font-weight: 750; letter-spacing: .2px; }
+.portalWordmark span { font-size:max(12px,15px); font-weight: 500; }
+.portalMenuToggle { display: grid; place-items: center; width: 48px; flex: 0 0 48px; border: 0; padding: 0; background: transparent; color: white; cursor: pointer; }
+.portalMenuToggle:hover { background: #9f4012; }
+.portalMenuToggle .portalIcon { width: 17px; height: 17px; }
+.portalModuleNav { display: flex; align-self: center; margin: 0 12px 0 auto; padding: 4px; border-radius: 22px; background: #ffffff0d; }
+.portalModuleNav a { padding: 9px 16px; color: #fff; font-size:max(12px,11px); line-height: 1; text-transform: uppercase; text-decoration: none; border-radius: 18px; }
+.portalModuleNav a:hover,
+.portalModuleNav a.active { background: #ffffff13; }
+.portalAccount { position: relative; display: flex; flex: 0 0 auto; }
+.portalAccount summary { display: flex; height: 50px; gap: 9px; align-items: center; padding: 0 18px 0 4px; cursor: pointer; list-style: none; font-size:max(12px,12px); }
+.portalAccount summary::-webkit-details-marker { display: none; }
+.portalAccount summary > img { width: 30px; height: 30px; border-radius: 50%; object-fit: contain; background: #fff; border: 2px solid #dfb880; }
+.portalAccount summary .portalIcon { width: 12px; height: 12px; transform: rotate(90deg); }
+.portalAccountPanel { position: absolute; top: 50px; right: 8px; display: grid; min-width: 240px; padding: 16px; gap: 7px; background: #fff; color: var(--text); border: 1px solid var(--line); box-shadow: 0 8px 22px #40220d26; }
+.portalAccountPanel span { color: var(--muted); font-size:max(12px,12px); }
+.portalAccountPanel :is(button,a) { margin-top: 6px; padding: 8px 10px; color: #743410; background: #faf3e9; border: 1px solid #e8d3b9; border-radius: 3px; text-decoration: none; text-align: left; cursor: pointer; }
+
+.portalAnnouncement { margin-left: 230px; height: 26px; display: flex; align-items: center; background: #da8d34; overflow: hidden; }
+.portalAnnouncement > span { position: relative; align-self: stretch; padding: 1px 18px 1px 12px; background: #fff; color: #644225; font-size:max(12px,16px); }
+.portalAnnouncement > span::after { content: ""; position: absolute; left: 100%; top: 0; border-left: 25px solid white; border-top: 26px solid transparent; }
+.portalAnnouncement p { margin: 0 16px 0 42px; font-size:max(12px,11px); color: #44250e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portalAnnouncement p span { margin: 0 7px; }
+.appShell .layout { grid-template-columns: var(--portal-sidebar-width) minmax(0, 1fr); min-height: calc(100vh - 76px); }
+.portalSidebar.sidebar { position: sticky; top: 0; margin-top: -26px; align-self: start; height: calc(100vh - 50px); overflow-y: auto; background: var(--sidebar); border-right: 6px solid #d3bca1; padding: 26px 10px 20px; gap: 15px; scrollbar-width: thin; }
+.portalSidebar .sidebarBrand { min-height: 76px; gap: 10px; align-items: center; padding: 10px 9px; border: 1px solid #f0e9df; border-radius: 12px; background: #ffffffbd; box-shadow: 0 3px 10px #784b1710; }
+.portalSidebar .sidebarLogo { width: 59px; height: 40px; padding: 0; border: 0; background: transparent; border-radius: 0; }
+.portalSidebar .sidebarBrand strong { margin: 0 0 5px; font-size:max(12px,11px); line-height: 1.25; font-weight: 750; }
+.portalOnline { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 8px; font-size:max(12px,9px); line-height: 1.4; font-weight: 700; color: #3e7248; background: #eaf5e8; text-transform: uppercase; }
+.portalOnline i { width: 5px; height: 5px; background: #43894d; border-radius: 50%; }
+.portalSidebarSearch { position: relative; display: block; }
+.portalSidebarSearch input { width: 100%; height: 37px; padding: 8px 31px 8px 12px; color: var(--text); border: 1px solid #efe8de; background: #ffffffc9; border-radius: 12px; box-shadow: 0 2px 7px #784b1708; outline-offset: 1px; font-size:max(12px,12px); }
+.portalSidebarSearch > svg { position: absolute; right: 12px; top: 12px; width: 14px; height: 14px; color: #b27939; pointer-events: none; }
+.portalSidebar .navList { display: grid; gap: 0; padding: 0; grid-auto-flow: row; grid-auto-columns: auto; overflow: visible; }
+.portalSidebar .navSection,
+.portalSidebar .navSection.active { margin: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; }
+.portalSidebar :is(.navButton,.navSectionButton) { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-height: 43px; padding: 10px 6px; color: #49382a; font-weight: 550; font-size:max(12px,12px); background: transparent; border-radius: 0; text-align: left; white-space: normal; }
+.portalSidebar :is(.navButton,.navSectionButton) > .portalIcon { color: #a16b48; }
+.portalSidebar :is(.navButton,.navSectionButton):hover,
+.portalSidebar .navButton.active { background: #f0e4d6; color: #863a13; }
+.portalSidebar .navSectionToggle { margin-left: auto; color: #9b836b; display: inline-flex; }
+.portalSidebar .navSectionToggle svg { width: 10px; height: 10px; transition: transform .15s ease; }
+.portalSidebar .navSectionButton[aria-expanded="true"] .navSectionToggle svg { transform: rotate(90deg); }
+.portalSidebar .navSubList { padding: 0 0 5px 27px; gap: 0; }
+.portalSidebar .navSubButton { display: flex; align-items: center; min-height: 36px; padding: 7px 8px; gap: 8px; border: 0; border-radius: 0; font-size:max(12px,11.5px); color: #665444; white-space: normal; }
+.portalSidebar .navSubButton::before { content: ""; width: 5px; height: 5px; flex: 0 0 5px; border: 1px solid #a98261; border-radius: 50%; }
+.portalSidebar .navSubButton.active { background: #f0e4d6; color: #80370f; font-weight: 650; }
+.portalSidebar .navSubButton.active::before { background: #a65e29; }
+.portalSidebar .sidebarCard { margin-top: 10px; padding: 12px; border-color: #e7d9c6; border-radius: 4px; background: #fffcf7; font-size:max(12px,11px); }
+.portalNavEmpty { padding: 10px; color: var(--muted); font-size:max(12px,12px); }
+.portalSidebarBackdrop { display: none; }
+.portalSidebarClosed { --portal-sidebar-width: 0px; }
+.portalSidebarClosed .portalSidebar { display: none; }
+.portalSidebarClosed .portalAnnouncement { margin-left: 0; }
+
+.appShell .contentArea { padding: 34px 22px 36px; background: #eee; }
+.portalSeasonContext { display: grid; grid-template-columns: repeat(4,minmax(0,177px)) auto; align-items: end; gap: 12px 24px; padding: 16px 20px 20px; margin-bottom: 24px; border: 1px solid #e5e7eb; border-radius: 15px; background: #f0f3f8; box-shadow: 0 2px 4px #00000004; }
+.portalSeasonContext label { display: grid; width: 177px; gap: 7px; color: #667181; font-size:max(12px,12px); font-weight: 600; }
+.portalSeasonContext :is(input,select) { min-width: 0; width: 100%; height: 36px; padding: 7px 12px; border: 1px solid #e1e5ec; border-radius: 6px; background: #fafbfd; color: #27313e; font-size:max(12px,12px); }
+.portalSeasonContext label { width: auto; min-width: 0; }
+.portalSeasonContext .portalScopeStatus { grid-column: 1 / -1; margin: 0; color: #657180; font-size:max(12px,11px); }
+.portalSeasonContext .secondaryButton { min-height: 36px; padding: 6px 9px; background: #fff; border-color: #d8dfe7; color: #525d6a; white-space: nowrap; }
+.appShell .contentHeader { margin-bottom: 22px; }
+.appShell .contentHeader h2 { display: flex; align-items: center; gap: 10px; font-size:max(12px,25px); line-height: 1.25; font-weight: 750; color: #1f2937; }
+.appShell .contentHeader h2 svg { color: #079e78; width: 24px; height: 24px; }
+.appShell .contentHeader p { margin-top: 8px; font-size:max(12px,12px); color: #697382; }
+.appShell .contentStack { gap: 22px; grid-template-columns: minmax(0, 1fr); }
+.appShell .contentStack > .panel { min-width: 0; }
+.appShell :is(.panel,.detailCard,.lineCard,.receiptCard,.shiftPanel) { border-radius: 3px; border: 1px solid #ddcbb5; box-shadow: none; background: #fff; }
+.appShell .panel { padding: 18px 15px; }
+.appShell .panel > .panelHeader { min-height: 40px; margin: -18px -15px 20px; padding: 10px 16px; background: #502000; color: #fff; border-bottom: 1px solid #d99245; border-radius: 3px 3px 0 0; }
+.appShell .panel > .panelHeader h3 { color: #fff; font-size:max(12px,14px); font-weight: 650; }
+.appShell .panel > .panelHeader :is(p,.mastersIntro) { color: #f4dfcb; }
+.appShell .panel > .panelHeader .secondaryButton,
+.appShell .panel > .panelHeader .smallButton { border-color: #c69771; background: #fff8ee; color: #6f3511; }
+.appShell :is(.formGrid,.compact) { gap: 20px 28px; }
+.appShell .formGrid label { gap: 7px; }
+.appShell .formGrid label > span { color: #302c28; font-size:max(12px,12px); font-weight: 650; }
+.appShell :is(.formGrid,.filtersBar) :is(input,select,textarea) { min-width: 0; height: 35px; border: 1px solid #d2d2d2; border-radius: 4px; padding: 6px 11px; background: #fff; color: #393939; box-shadow: inset 0 1px 2px #00000009; font-size:max(12px,13px); }
+.appShell .formGrid textarea { min-height: 74px; height: auto; }
+.appShell :is(input,select):disabled { background: #f1f1f1; color: #777; }
+.appShell :is(.primaryButton,.secondaryButton,.smallButton) { min-height: 34px; height: auto; border: 1px solid #b56a22; border-radius: 3px; padding: 7px 13px; line-height: 1.25; font-weight: 600; cursor: pointer; }
+.appShell .primaryButton { color: #fff; background: #ad571a; }
+.appShell .secondaryButton,
+.appShell .smallButton { color: #542708; background: #f1c78c; }
+.appShell .primaryButton:hover:not(:disabled) { background: #94440e; }
+.appShell :is(.secondaryButton,.smallButton):hover:not(:disabled) { background: #e7b771; }
+.appShell :is(.primaryButton,.secondaryButton,.smallButton):disabled { opacity: .5; cursor: not-allowed; }
+.appShell .tableWrap { border: 1px solid #dedede; border-radius: 0; background: #fff; }
+.appShell table :is(th,td) { padding: 10px 9px; border: 1px solid #dfdfdf; font-size:max(12px,12px); color: #3d3d3d; }
+.appShell table th { background: #f7f7f7; font-weight: 650; color: #454545; }
+.appShell table tbody tr:nth-child(even) { background: #fafafa; }
+.appShell table tbody tr:hover { background: #fff8ee; }
+.appShell :is(.registrationTable,.compactTable) :is(th,td) { font-size:max(12px,12px); }
+.appShell .sortButton { font-size:max(12px,inherit); color: inherit; }
+.appShell .selectedCard { border-color: #e6d9c8; border-radius: 4px; background: #fffaf3; }
+.appShell .status { border-radius: 4px; padding: 4px 8px; font-size:max(12px,10px); }
+.appShell :is(.infoStrip,.errorStrip) { margin-left: var(--portal-sidebar-width); font-size:max(12px,12px); }
+
+/* Dashboard uses the soft cards seen in SeedTrace; transaction pages use brown title bars. */
+.appShell .dashboardHero { padding: 0; background: transparent; border: 0; gap: 15px; }
+.appShell .dashboardHero > div:first-child { display: none; }
+.appShell .dashboardHeroStats { gap: 14px; grid-template-columns: repeat(auto-fit,minmax(155px,1fr)); }
+.appShell .dashboardHeroCard { display: grid; align-content: center; grid-template-columns: 32px minmax(0,1fr); column-gap: 10px; min-height: 122px; border-radius: 14px; padding: 16px 12px; border: 1px solid #cee9dc; background: linear-gradient(135deg,#ebfbf2,#f8fdfb); }
+.appShell .dashboardHeroCard:nth-child(2) { background: linear-gradient(135deg,#f2ebff,#fcfaff); border-color: #e3d6f8; }
+.appShell .dashboardHeroCard:nth-child(3) { background: linear-gradient(135deg,#fff6d4,#fffdf4); border-color: #eee0ab; }
+.appShell .dashboardHeroCard:nth-child(4) { background: linear-gradient(135deg,#e8f5ff,#f8fcff); border-color: #cfe3f2; }
+.appShell .dashboardHeroCard:nth-child(5) { background: linear-gradient(135deg,#ffecef,#fff9fa); border-color: #f1d5dc; }
+.appShell .dashboardHeroCard span { color: #526069; font-size:max(12px,12px); }
+.appShell .dashboardHeroCard strong { color: #237850; font-size:max(12px,21px); line-height: 1.25; margin: 9px 0 4px; }
+.appShell .dashboardHeroCard:nth-child(2) strong { color: #7134b8; }
+.appShell .dashboardHeroCard:nth-child(3) strong { color: #906407; }
+.appShell .dashboardHeroCard:nth-child(4) strong { color: #246d9e; }
+.appShell .dashboardHeroCard:nth-child(5) strong { color: #a83353; }
+.appShell .dashboardHeroCard small { color: #63717d; font-size:max(12px,11px); }
+.appShell .dashboardHeroCard strong { grid-column: 2; font-size:max(12px,19px); }
+.appShell .dashboardHeroCard small { grid-column: 1 / -1; margin-top: 5px; }
+.appShell .dashboardHeroCard .portalMetricIcon { grid-row: 1 / span 2; display: grid; align-self: center; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: #178960; background: #d9f7e9; }
+.appShell .dashboardHeroCard:nth-child(2) .portalMetricIcon { color: #7134b8; background: #eadeff; }
+.appShell .dashboardHeroCard:nth-child(3) .portalMetricIcon { color: #906407; background: #fff0b8; }
+.appShell .dashboardHeroCard:nth-child(4) .portalMetricIcon { color: #246d9e; background: #dceeff; }
+.appShell .dashboardHeroCard:nth-child(5) .portalMetricIcon { color: #a83353; background: #ffdce4; }
+.appShell .dashboardProgressGrid { padding: 0; border: 0; background: transparent; gap: 18px; }
+.appShell .dashboardProgressCard { min-height: 152px; padding: 20px; border: 1px solid #e5e7eb; border-radius: 14px; background: #fff; box-shadow: 0 2px 4px #00000004; }
+.appShell .dashboardProgressCard .panelHeader h3 { font-size:max(12px,14px); color: #1f2937; }
+.appShell .dashboardProgress { margin-top: 24px; height: 8px; background: #f0f1f3; }
+.appShell .dashboardProgressBar { background: #0bb88b; }
+.appShell .dashboardProgressBarWarning { background: #a66ce3; }
+.appShell .dashboardProgressBarFinance { background: #439cce; }
+.appShell .dashboardBoard { grid-template-columns: repeat(auto-fit,minmax(min(430px,100%),1fr)); gap: 20px; }
+.appShell .dashboardCard,
+.appShell .dashboardAssistantPanel { border-radius: 14px; border-color: #e5e7eb; background: #fff; padding: 20px; box-shadow: 0 2px 5px #00000004; }
+.appShell .dashboardCard::before { display: none; }
+.appShell .dashboardCard > .panelHeader,
+.appShell .dashboardAssistantPanel > .panelHeader { margin: 0 0 16px; padding: 0 0 12px; background: transparent; color: var(--text); border-bottom: 1px solid #edf0f2; }
+.appShell :is(.dashboardCard,.dashboardAssistantPanel) > .panelHeader :is(h3,p) { color: #27313e; }
+.appShell .dashboardCard .registrationTable th { background: #f4f6f8; }
+.appShell .dashboardMetricsPanel { border: 0; background: transparent; padding: 0; gap: 14px; }
+.appShell .dashboardMetricsPanel .metricBox { border-radius: 12px; padding: 16px; border: 1px solid #e3e7ec; background: #fff; }
+.appShell .metricBox strong { color: #493321; }
+.appShell .dashboardActionGrid .secondaryButton { background: #f1f8f2; border: 1px solid #d8eadb; color: #2d6840; min-height: 64px; border-radius: 10px; }
+.appShell :is(.mastersHero,.mastersActionCard) { background: #fff; border-radius: 5px; border-color: #ddcbb5; box-shadow: none; }
+.appShell .modalOverlay { z-index: 100; background: #0009; }
+.appShell .modalCard { border-radius: 4px; background: #f6f6f6; }
+
+.loginShell { position: relative; padding-top: 100px; background: #eee; }
+.loginShell .portalTopBar { position: absolute; inset: 0 0 auto; width: 100%; }
+.loginShell .loginCard { width: min(480px,100%); padding: 30px; border: 1px solid #dfc6a9; border-top: 5px solid #502000; border-radius: 4px; background: #fff; box-shadow: 0 5px 22px #5020000c; }
+.loginShell .loginTitleBlock { text-align: center; }
+.loginShell .loginLogo { width: 150px; height: auto; margin: 0 auto 15px; }
+.loginShell .loginTitleBlock h1 { font-size:max(12px,20px); color: #502000; }
+.loginShell .formGrid { grid-template-columns: 1fr; }
+.loginShell .formGrid input { height: 38px; border-radius: 4px; }
+.loginShell .primaryButton { min-height: 38px; border-radius: 3px; background: #ad571a; }
+.loginShell .loginHint { color: #777; text-align: center; }
+.loginShell .actionsFooter { justify-content: stretch; }
+.loginShell .actionsFooter button { width: 100%; }
+
+@media (min-width: 901px) { .portalSidebarClosed .contentArea { grid-column: 2; } }
+@media (max-width: 1100px) {
+  .portalSeasonContext { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .portalAccount summary > span { max-width: 170px; font-size:max(12px,10px); }
+  .portalModuleNav a { padding: 9px 10px; font-size:max(12px,10px); }
+  .appShell .dashboardProgressGrid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 900px) {
+  .portalTopBar.topBar { height: 50px; flex-wrap: nowrap; }
+  .portalWordmark { width: auto; flex: 0 0 auto; padding: 0 14px; font-size:max(12px,16px); }
+  .portalWordmark span { font-size:max(12px,11px); }
+  .portalMenuToggle { order: -1; width: 44px; flex-basis: 44px; }
+  .portalModuleNav { margin-right: 5px; }
+  .portalAccount summary { padding-right: 10px; }
+  .portalAccount summary > span { max-width: 120px; }
+  .portalAccount summary > img { width: 27px; height: 27px; }
+  .portalAnnouncement,
+  .portalSidebarClosed .portalAnnouncement { margin-left: 0; }
+  .appShell .layout { display: block; }
+  .portalSidebar.sidebar { position: fixed; left: 0; top: 50px; width: 230px; margin: 0; z-index: 65; height: calc(100dvh - 50px); box-shadow: 10px 0 28px #38220c20; padding: 22px 10px; }
+  .portalSidebarClosed .portalSidebar { display: none; }
+  .portalSidebarBackdrop { display: block; position: fixed; inset: 50px 0 0; background: #0005; z-index: 60; border: 0; padding: 0; }
+  .portalSidebarClosed .portalSidebarBackdrop { display: none; }
+  .appShell .contentArea { padding: 24px 18px; }
+  .appShell :is(.infoStrip,.errorStrip) { margin-left: 0; }
+  .appShell .formGrid,
+  .appShell .compact { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 640px) {
+  .portalTopBar.topBar { height: 88px; padding-bottom: 38px; }
+  .portalWordmark { padding: 0 8px; font-size:max(12px,15px); }
+  .portalAccount { margin-left: auto; }
+  .portalAccount summary > span { display: none; }
+  .portalAccountPanel { top: 50px; }
+  .portalModuleNav { position: absolute; left: 10px; bottom: 3px; height: 32px; }
+  .portalModuleNav a { padding: 8px 15px; }
+  .portalAnnouncement p { font-size:max(12px,10px); margin-left: 30px; }
+  .portalAnnouncement > span { font-size:max(12px,13px); }
+  .portalSidebar.sidebar { top: 88px; height: calc(100dvh - 88px); }
+  .portalSidebarBackdrop { top: 88px; }
+  .appShell .contentArea { padding: 24px 14px; }
+  .portalSeasonContext { padding: 16px; display: grid; grid-template-columns: 1fr; gap: 15px; margin-bottom: 24px; }
+  .portalSeasonContext label { width: 100%; }
+  .portalSeasonContext :is(input,select) { font-size:max(12px,16px); height: 42px; }
+  .appShell .contentHeader h2 { font-size:max(12px,23px); }
+  .appShell .formGrid,
+  .appShell .compact,
+  .appShell .dashboardProgressGrid,
+  .appShell .dashboardHeroStats,
+  .appShell .filtersBar { grid-template-columns: 1fr; }
+  .appShell .spanTwo { grid-column: auto; }
+  .appShell .formGrid :is(input,select,textarea) { min-height: 42px; font-size:max(12px,16px); }
+  .appShell :is(.primaryButton,.secondaryButton,.smallButton) { min-height: 42px; }
+  .portalSidebar :is(.navButton,.navSectionButton,.navSubButton) { min-height: 44px; }
+  .appShell .panel { padding: 18px 14px; }
+  .appShell .panel > .panelHeader { margin: -18px -14px 18px; align-items: stretch; }
+  .appShell .dashboardCard > .panelHeader,
+  .appShell .dashboardAssistantPanel > .panelHeader { margin: 0 0 14px; }
+  .appShell .dashboardHeroCard { min-height: 112px; }
+  .appShell .modalCard { max-height: calc(100dvh - 24px); }
+  .loginShell { padding-top: 120px; }
+  .loginShell .loginCard { padding: 24px 20px; }
+}
+@media (prefers-reduced-motion: reduce) { .portalSidebar .navSectionToggle svg { transition: none; } }

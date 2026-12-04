@@ -1,0 +1,10 @@
+{
+  "id": "khareef-2026",
+  "label": "Khareef 2026",
+  "code": "KHARIF",
+  "year": "2026",
+  "database": "krishiv_seed_khareef_2026",
+  "webPort": 3001,
+  "apiPort": 4001,
+  "emptyStart": true
+}

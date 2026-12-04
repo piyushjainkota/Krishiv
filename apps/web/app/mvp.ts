@@ -1,3 +1,6 @@
+import { ACTIVE_SEASON, REPORT_SEASON_LABEL } from "./season";
+export { calculateNetWeightQtl } from "@krishiv/domain";
+
 export type RegistrationStatus = "ACTIVE" | "BLOCKED" | "CLOSED" | "EXHAUSTED" | "REJECTED";
 export type QualityStatus = "ACCEPTED" | "HOLD";
 export type DiscrepancyStatus = "OPEN" | "SHIFT_PENDING" | "RESOLVED";
@@ -77,6 +80,7 @@ export interface CertificationLot {
   cropRegistrationCode: string;
   lotNo: number;
   lotCode: string;
+  externalLotCode?: string;
   godownId: string;
   godownName: string;
   stackId: string;
@@ -105,6 +109,7 @@ export interface IntakeReceiptLine {
   allocations: {
     lotId: string;
     lotCode: string;
+    externalLotCode?: string;
     qtyQtl: number;
   }[];
 }
@@ -261,10 +266,6 @@ export interface FinancialVoucher {
   createdAt?: string;
 }
 
-export function calculateNetWeightQtl(grossWeightQtl: number, noOfBags: number): number {
-  return roundQtl(grossWeightQtl - grossWeightQtl * 0.003 - noOfBags * 0.007);
-}
-
 export function calculateWeightPerBagKg(netWeightQtl: number, noOfBags: number): number {
   if (noOfBags <= 0) {
     return 0;
@@ -283,13 +284,13 @@ function textBetween(source: string, prefix: string): string {
 }
 
 function extractSeason(value: string): { season: string; year: string } {
-  const match = value.match(/^([A-Z]+)[\s-]*(\d{4}-\d{2})$/i);
+  const match = value.match(/^([A-Z]+)[\s-]*(\d{4}(?:-\d{2,4})?)$/i);
   if (!match) {
-    return { season: "RABI", year: "2025-26" };
+    return { season: ACTIVE_SEASON.code, year: ACTIVE_SEASON.year };
   }
 
   return {
-    season: match[1].toUpperCase(),
+    season: match[1].toUpperCase().replace(/^KHAREEF$/, "KHARIF"),
     year: match[2]
   };
 }
@@ -298,22 +299,61 @@ function roundQtl(value: number): number {
   return Number(value.toFixed(2));
 }
 
+function registrationNumber(value: unknown, field: string, rowNumber: number): number {
+  const text = String(value ?? "").trim();
+  const rejectedTotal = field === "Rejected area"
+    ? text.match(/Total\s*Rejected\s*:?\s*([\d,.]+)/i)?.[1]
+    : undefined;
+  const number = Number((rejectedTotal ?? text).replace(/,/g, ""));
+  if (!Number.isFinite(number) || number < 0) {
+    throw new Error(`Excel row ${rowNumber}: ${field} must be a valid non-negative number.`);
+  }
+  return number;
+}
+
 export function parseRegistrationWorkbook(rows: unknown[][]): RegistrationRecord[] {
   const result: RegistrationRecord[] = [];
+  const workbookSeason = parseReportWorkbookMeta(rows);
+  const normalizeHeader = (value: unknown) => String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const headerIndex = rows.findIndex((row) => row.some((cell) => normalizeHeader(cell) === "seedgrowerdetails"));
+  const headers = headerIndex >= 0 ? rows[headerIndex].map(normalizeHeader) : [];
+  const column = (prefixes: string[], legacyIndex: number, required = false) => {
+    if (headerIndex < 0) return legacyIndex;
+    const index = headers.findIndex((header) => prefixes.some((prefix) => header.startsWith(prefix)));
+    if (index < 0 && required) {
+      throw new Error(`Farmer master is missing the ${prefixes[0]} column.`);
+    }
+    return index;
+  };
+  const columns = {
+    grower: column(["seedgrowerdetails"], 1, true),
+    crop: column(["crop"], 2, true),
+    land: column(["landdetails"], 3),
+    registered: column(["registeredarea"], 4, true),
+    inspected: column(["inspectedarea"], 5, true),
+    rejected: column(["rejectedarea"], 7),
+    certified: column(["certifiedarea"], 8, true),
+    yield: column(["totalestimatedyield", "expectedyield", "estimatedyield"], 9, true),
+    received: column(["totalintakequantity", "totalreceived", "receivedquantity"], 10),
+    allowed: column(["allowedintake"], 11)
+  };
 
-  for (let index = 1; index < rows.length; index += 1) {
+  for (let index = headerIndex >= 0 ? headerIndex + 1 : 1; index < rows.length; index += 1) {
     const row = rows[index];
-    if (!row || row.length === 0 || !row[1] || !row[2]) {
+    if (!row || row.length === 0 || !row[columns.grower] || !row[columns.crop]) {
       continue;
     }
 
-    const seedGrowerDetails = String(row[1] ?? "");
-    const cropDetails = String(row[2] ?? "");
-    const landDetails = String(row[3] ?? "");
+    const seedGrowerDetails = String(row[columns.grower] ?? "");
+    const cropDetails = String(row[columns.crop] ?? "");
+    const landDetails = String(row[columns.land] ?? "");
 
     const cropRegistrationCode = textBetween(cropDetails, "Crop Registration Code:")
       .replace(/\(MrNo:.*?\)/g, "")
       .trim();
+    if (!cropRegistrationCode) {
+      continue;
+    }
     const crop = textBetween(cropDetails, "Crop:");
     const variety = textBetween(cropDetails, "Variety:");
     const classStage = textBetween(cropDetails, "Class:");
@@ -323,10 +363,10 @@ export function parseRegistrationWorkbook(rows: unknown[][]): RegistrationRecord
     const village = textBetween(seedGrowerDetails, "Village:");
     const block = textBetween(seedGrowerDetails, "Block:");
     const district = textBetween(seedGrowerDetails, "District:");
-    const certifiedAreaHa = Number(row[8] ?? 0);
-    const expectedYieldQtl = Number(row[9] ?? 0);
-    const initialReceivedQtl = Number(row[10] ?? 0);
-    const allowedIntakeCandidate = Number(row[11] ?? expectedYieldQtl);
+    const certifiedAreaHa = registrationNumber(row[columns.certified], "Certified area", index + 1);
+    const expectedYieldQtl = registrationNumber(row[columns.yield], "Estimated yield", index + 1);
+    const initialReceivedQtl = registrationNumber(row[columns.received], "Intake quantity", index + 1);
+    const allowedIntakeCandidate = registrationNumber(row[columns.allowed] ?? expectedYieldQtl, "Allowed intake", index + 1);
     const allowedIntakeQtl = roundQtl(
       Math.min(
         expectedYieldQtl,
@@ -345,14 +385,10 @@ export function parseRegistrationWorkbook(rows: unknown[][]): RegistrationRecord
       status = "EXHAUSTED";
     }
 
-    if (!cropRegistrationCode) {
-      continue;
-    }
-
     result.push({
       id: `reg-${cropRegistrationCode}`,
-      season: "RABI",
-      year: "2025-26",
+      season: workbookSeason.season,
+      year: workbookSeason.year,
       ro,
       cropRegistrationCode,
       farmerName,
@@ -363,9 +399,9 @@ export function parseRegistrationWorkbook(rows: unknown[][]): RegistrationRecord
       crop,
       variety,
       classStage,
-      registeredAreaHa: Number(row[4] ?? 0),
-      inspectedAreaHa: Number(row[5] ?? 0),
-      rejectedAreaHa: Number(row[7] ?? 0) || 0,
+      registeredAreaHa: registrationNumber(row[columns.registered], "Registered area", index + 1),
+      inspectedAreaHa: registrationNumber(row[columns.inspected], "Inspected area", index + 1),
+      rejectedAreaHa: registrationNumber(row[columns.rejected], "Rejected area", index + 1),
       certifiedAreaHa,
       expectedYieldQtl,
       allowedIntakeQtl,
@@ -384,7 +420,7 @@ export function parseReportWorkbookMeta(rows: unknown[][]): { season: string; ye
     .flat()
     .find((cell) => String(cell ?? "").toUpperCase().includes("SEASON"));
 
-  return extractSeason(String(seasonRow ?? "RABI-2025-26").replace("Season:", "").trim());
+  return extractSeason(String(seasonRow ?? REPORT_SEASON_LABEL).replace(/^Season\s*:?\s*/i, "").trim());
 }
 
 export function planReceiptAllocation(params: {
