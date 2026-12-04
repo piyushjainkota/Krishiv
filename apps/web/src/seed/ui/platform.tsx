@@ -172,8 +172,8 @@ type OrganizerFarmerPaymentPendingRow = {
       label: "Administration",
       items: [
         { key: "validations", label: "Validation Center" },
-        
-        
+
+
       ]
     }
   ];

@@ -73,4 +73,3 @@ var Reports_ = (function () {
 
 // Private to Apps Script: not callable through google.script.run by staff.
 function dailyDispatchEmail_() { return Reports_.runAt_(new Date()); }
-

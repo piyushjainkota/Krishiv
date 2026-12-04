@@ -312,4 +312,3 @@
   });
 
   document.addEventListener('dragend',clearLotKanbanDrag);
-
