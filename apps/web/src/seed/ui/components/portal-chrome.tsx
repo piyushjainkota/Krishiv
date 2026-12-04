@@ -83,6 +83,8 @@ export function PortalHeader({ activeModule, sidebarOpen = false, onToggleSideba
           <a href={seedHref('processing')}>Processing</a>
           <a href="/dispatch">Warehouse & dispatch</a>
           <a href="/lot-transfers">Lot transfers</a>
+          <a href="/account">My account</a>
+          {userRole==='ADMIN'?<a href="/users">User logins</a>:null}
           {userRole==='ADMIN'?<a href="/settings">Integration settings</a>:null}
           <button type="button" onClick={()=>{if(onLogout)onLogout();else void unifiedSignOut();}}>Sign out</button>
         </div>

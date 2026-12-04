@@ -5,6 +5,7 @@ import {cookieOptions,googleClient,OAUTH_COOKIE,SESSION_COOKIE,signed} from '@/s
 import {execute} from '@/server/mongo';
 export const runtime='nodejs';
 export async function GET(req:NextRequest){
+  if(process.env.GOOGLE_LOGIN_ENABLED!=='true')return new Response('Use your in-app username and password.',{status:404});
   try {
     const mail=req.nextUrl.searchParams.get('connect')==='gmail';
     if(mail){const owner=await execute('snapshot',{},'',req.cookies.get(SESSION_COOKIE)?.value||'');if(!owner?.ok||owner.data.user.id!=='owner')return new Response('Sign in as the business owner before connecting daily email.',{status:403});}

@@ -1,5 +1,6 @@
 import {MongoClient, type ClientSession, type Db, type Document} from 'mongodb';
 import {createDomain,hash,TABLES,type Row,type Tables} from './domain';
+import {ACCOUNT_ACTIONS,accountAction} from './accounts';
 
 let connection:Promise<MongoClient>|undefined;
 export async function mongo() {
@@ -8,8 +9,8 @@ export async function mongo() {
   const client=await connection;return {client,db:client.db(process.env.MONGODB_DB||'krishiv_dispatch')};
 }
 export async function closeMongo(){if(connection)await (await connection).close();connection=undefined;}
-export const READ_ACTIONS=new Set(['bootstrap','snapshot','getChallan','listChallans','preview','lotModule','previewLotImport','pendingInvoiceReport','dailyReportPreview','reportHistory','previewImport','audit','assistant','pdf','reportCatalog','warehouseReport']);
-export const ACTIONS=new Set([...READ_ACTIONS,'login','logout','saveDraft','issue','cancel','markInvoice','resolveInvoiceException','commitImport','activateSeries','saveSettings','saveMaster','createUser','disableUser','saveLot','receiveLotTags','adjustLotTags','setLotActive','commitLotImport','updateLotPreparation']);
+export const READ_ACTIONS=new Set(['authStatus','accountInfo','listUsers','bootstrap','snapshot','getChallan','listChallans','preview','lotModule','previewLotImport','pendingInvoiceReport','dailyReportPreview','reportHistory','previewImport','audit','assistant','pdf','reportCatalog','warehouseReport']);
+export const ACTIONS=new Set([...READ_ACTIONS,...ACCOUNT_ACTIONS,'login','logout','saveDraft','issue','cancel','markInvoice','resolveInvoiceException','commitImport','activateSeries','saveSettings','saveMaster','createUser','disableUser','saveLot','receiveLotTags','adjustLotTags','setLotActive','commitLotImport','updateLotPreparation']);
 const PUBLIC_TABLES=['Settings','Users','Sessions'];
 function tablesFor(action:string,payload:Row={}) {
   if(action==='reportCatalog')return PUBLIC_TABLES;
@@ -50,6 +51,7 @@ export async function execute(action:string,payload:Row={},token='',ownerToken='
   if(!ACTIONS.has(action))return {ok:false,error:{code:'NOT_FOUND',message:'This action is not available.'}};
   if(action==='bootstrap'&&!token&&!ownerToken)return {ok:true,data:{needsLogin:true}};
   const {client,db}=await mongo();
+  if(ACCOUNT_ACTIONS.has(action)||(action==='login'&&('username' in payload||'password' in payload)))return accountAction(action,payload,token,ownerToken,client,db);
   const session=client.startSession();
   try {
     return await session.withTransaction(async()=>{
@@ -79,6 +81,7 @@ export async function execute(action:string,payload:Row={},token='',ownerToken='
   finally{await session.endSession();}
 }
 export async function ensureIndexes(db:Db) {
+  await db.collection('Users').createIndex({username:1},{unique:true,partialFilterExpression:{username:{$type:'string'}}});
   for(const table of [...TABLES,'Metadata','RateLimits'])await db.collection(table).createIndex({id:1},{unique:true});
   await db.collection('Challans').createIndex({number:1},{unique:true,partialFilterExpression:{number:{$gt:''}}});
   await db.collection('Challans').createIndex({status:1,issuedAt:1});

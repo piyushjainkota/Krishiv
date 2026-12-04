@@ -1,0 +1,37 @@
+# Preparation only. Applying this Blueprint creates a service and starts its initial deploy.
+services:
+  - type: web
+    name: krishiv-dispatch-api
+    runtime: node
+    plan: free
+    region: singapore
+    branch: migration/seed-dispatch-vercel
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --include=dev --ignore-scripts && npm run build:backend --workspace @krishiv/web
+    startCommand: npm run start:backend --workspace @krishiv/web
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: API_ROLE
+        value: backend
+      - key: APP_URL
+        value: https://krishivseed.vercel.app
+      - key: MONGODB_DB
+        value: krishiv_dispatch
+      - key: MONGODB_URI
+        sync: false
+      - key: API_PROXY_SECRET
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
+      - key: ADMIN_SETUP_TOKEN
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: DISPATCH_WRITES_ENABLED
+        value: 'false'
+      - key: DAILY_EMAIL_ENABLED
+        value: 'false'
+      - key: GOOGLE_LOGIN_ENABLED
+        value: 'false'

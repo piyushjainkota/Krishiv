@@ -1,0 +1,9 @@
+'use client';
+import {useState} from 'react';
+import {OperatingPage} from '@/components/operating-page';
+import {appAction} from '@/components/session';
+export default function Account(){
+ const [current,setCurrent]=useState(''),[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ async function save(event:React.FormEvent){event.preventDefault();setMessage('');if(password!==confirm){setMessage('The passwords do not match.');return;}setBusy(true);try{const data=await appAction('changePassword',{currentPassword:current,password});sessionStorage.setItem('krishiv-session',data.token);setCurrent('');setPassword('');setConfirm('');setMessage('Password changed. Your other sessions have been signed out.');}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}}
+ return <OperatingPage module="settings"><main className="unified-main" id="workspace-content" tabIndex={-1}><div className="unified-content"><h1>My account</h1><section className="unified-card"><h2>Change password</h2><form onSubmit={save}><div className="unified-form"><label>Current password<input type="password" value={current} onChange={e=>setCurrent(e.target.value)} autoComplete="current-password" required/></label><label>New password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password" minLength={12} required/></label><label>Confirm new password<input type="password" value={confirm} onChange={e=>setConfirm(e.target.value)} autoComplete="new-password" minLength={12} required/></label></div><button type="submit" className="unified-button" disabled={busy}>{busy?'Saving…':'Change password'}</button>{message?<p role="status" className="unified-notice">{message}</p>:null}</form></section></div></main></OperatingPage>;
+}

@@ -12,6 +12,7 @@ import {closeSeedConnections} from '../src/integration/seed-context';
 import {handoffCandidates,changeHandoff} from '../src/integration/handoff';
 import {GET as integrationGet,PUT as integrationPut} from '../app/api/integration/[action]/route';
 import {POST as dispatchPost} from '../app/api/route';
+import {GET as seedGet,POST as seedPost} from '../app/api/seed-workspace/[season]/[...path]/route';
 import * as XLSX from 'xlsx';
 const admin={id:'owner',name:'Local integration admin',email:'piyush.industries.kota@gmail.com',role:'admin',active:true};
 const supervisor={id:'supervisor',name:'Local supervisor',role:'supervisor',active:true};
@@ -40,6 +41,25 @@ test('shared session authenticates owner and staff, rejects expired or disabled 
   assert.equal((await integrationActor(req('/api/integration/session','GET',undefined,'STAFF-QA'))).id,viewer.id);
   await db.collection('Users').updateOne({id:viewer.id},{$set:{active:false}});await assert.rejects(integrationActor(req('/api/integration/session','GET',undefined,'STAFF-QA')),/session expired/);
   await assert.rejects(integrationActor(req('/api/integration/session','GET',undefined,'')),/Sign in/);
+});
+
+test('public visitors cannot read seed, stock, reports, identities or backups without signing in',async()=>{
+  for(const action of ['identity','session','candidates','backup']){
+    const response=await integrationGet(req('/api/integration/'+action,'GET',undefined,''),{params:Promise.resolve({action})});
+    assert.equal(response.status,401,action);const body=await response.json();assert.equal(body.code,'UNAUTHENTICATED');assert.equal(body.user,undefined);assert.equal(body.rows,undefined);assert.equal(body.tables,undefined);
+  }
+  const seed=await seedGet(req('/api/seed-workspace/'+current.id+'/api/seed/bootstrap/core','GET',undefined,''),{params:Promise.resolve({season:current.id,path:['api','seed','bootstrap','core']})});assert.equal(seed.status,401);
+  for(const action of ['snapshot','lotModule','pendingInvoiceReport','pdf']){
+    const response=await dispatchPost(req('/api','POST',{action,payload:{}},'')),body=await response.json();assert.equal(body.ok,false,action);assert.equal(body.error.code,'UNAUTHENTICATED');assert.equal(body.data,undefined);
+  }
+});
+
+test('cross-site requests cannot change stock, integration settings or seed records even with a valid cookie',async()=>{
+  const foreign=(url:string,payload:unknown,method='POST')=>new NextRequest('http://localhost:3000'+url,{method,headers:{cookie:'krishiv-owner='+token,origin:'https://unrelated.invalid','sec-fetch-site':'cross-site','content-type':'application/json'},body:JSON.stringify(payload)});
+  assert.equal((await dispatchPost(foreign('/api',{action:'saveLot',payload:{lotNo:'FORBIDDEN'}}))).status,403);
+  assert.equal((await integrationPut(foreign('/api/integration/settings',{...DEFAULT_CONFIG,handoffMode:'AUTOMATIC'},'PUT'),{params:Promise.resolve({action:'settings'})})).status,403);
+  assert.equal((await seedPost(foreign('/api/seed-workspace/'+current.id+'/api/seed/masters/godowns',{name:'FORBIDDEN'}),{params:Promise.resolve({season:current.id,path:['api','seed','masters','godowns']})})).status,403);
+  const {client,db}=await mongo();assert.equal(await db.collection('Lots').countDocuments(),0);assert.equal(await db.collection('Counters').countDocuments(),0);assert.equal((await db.collection('IntegrationSettings').findOne({id:'workspace'}))?.version,1);assert.equal(await client.db(current.database).collection('godowns').countDocuments(),1);
 });
 
 test('warehouse identity remains available when seed permission is disabled',async()=>{

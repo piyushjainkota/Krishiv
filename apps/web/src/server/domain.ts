@@ -68,7 +68,7 @@ export function createDomain(input:Tables,ownerEmail='',origin='') {
     const digest=hash(code).replace(/=+$/,'');
     const user=ctx.all_('Users').find((u:Row)=>{
       const candidate=String(u.codeHash||'').replace(/=+$/,'');
-      return u.active&&candidate.length===digest.length&&crypto.timingSafeEqual(Buffer.from(candidate),Buffer.from(digest));
+      return u.active&&!u.passwordHash&&candidate.length===digest.length&&crypto.timingSafeEqual(Buffer.from(candidate),Buffer.from(digest));
     });
     if(!user)ctx.fail_('UNAUTHENTICATED','This access code is invalid or disabled. Contact your admin.');
     const token=crypto.randomBytes(48).toString('base64url');
@@ -79,7 +79,7 @@ export function createDomain(input:Tables,ownerEmail='',origin='') {
   const snapshot=ctx.snapshot_;
   ctx.snapshot_=(actor:Row)=>{
     const data=snapshot(actor);data.metrics.missingPdf=0;delete data.pdfFolderUrl;
-    data.reportSchedule={...data.reportSchedule,enabled:process.env.DAILY_EMAIL_ENABLED==='true',provider:'Vercel',hour:8,minute:0,timeZone:'Asia/Kolkata'};
+    data.reportSchedule={...data.reportSchedule,enabled:process.env.DAILY_EMAIL_ENABLED==='true',provider:process.env.API_ROLE==='backend'?'Render via website scheduler':'Vercel',hour:8,minute:0,timeZone:'Asia/Kolkata'};
     data.storage={database:'MongoDB Atlas',pdf:'on-demand'};return data;
   };
   const assistant=ctx.assistant_;

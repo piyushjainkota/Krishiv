@@ -1,3 +1,4 @@
+import {forwardToBackend} from '@/server/backend-proxy';
 import {NextRequest,NextResponse} from 'next/server';
 import {integrationActor,integrationConfig,requireSeedMigration} from '@/integration/identity';
 import {seedPolicy} from '@/integration/policy';
@@ -5,6 +6,7 @@ import {seedRequest} from '@/integration/seed-gateway';
 import {sameOrigin} from '@/server/auth';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 async function handle(req:NextRequest,context:{params:Promise<{season:string;path:string[]}>}){
+  const remote=await forwardToBackend(req);if(remote)return remote;
   try{
     const actor=await integrationActor(req),config=await integrationConfig(),{season,path}=await context.params;
     const policy=seedPolicy(config,actor.role,season);await requireSeedMigration(season);

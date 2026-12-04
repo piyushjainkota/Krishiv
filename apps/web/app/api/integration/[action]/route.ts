@@ -1,3 +1,4 @@
+import {forwardToBackend} from '@/server/backend-proxy';
 import {NextRequest,NextResponse} from 'next/server';
 import crypto from 'node:crypto';
 import {integrationActor,integrationConfig,requireSeedMigration} from '@/integration/identity';
@@ -8,6 +9,7 @@ import {sameOrigin} from '@/server/auth';
 import {readIntegrationJson} from '@/integration/request';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 async function handle(req:NextRequest,context:{params:Promise<{action:string}>}){
+  const remote=await forwardToBackend(req);if(remote)return remote;
   try{
     const actor=await integrationActor(req),config=await integrationConfig(),{action}=await context.params,{client,db}=await mongo();
     const seasonId=req.nextUrl.searchParams.get('season')||config.currentSeasonId;

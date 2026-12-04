@@ -19,4 +19,5 @@ jobs:
       - run: npm run typecheck --workspace @krishiv/web
       - run: npm run test:unified --workspace @krishiv/web
       - run: npm audit --omit=dev --workspace @krishiv/web --audit-level=high
+      - run: npm run build:backend --workspace @krishiv/web
       - run: npm run build --workspace @krishiv/web

@@ -36,7 +36,7 @@ export function sameOrigin(req:NextRequest){
 }
 export async function loginRateLimit(req:NextRequest) {
   // Hosting supplies the trusted client-IP header. Do not store raw IP addresses.
-  const ip=process.env.VERCEL==='1'?(req.headers.get('x-vercel-forwarded-for')||'unknown'):'local';
+  const ip=process.env.API_ROLE==='backend'?(req.headers.get('x-krishiv-client-ip')||'unknown'):process.env.VERCEL==='1'?(req.headers.get('x-vercel-forwarded-for')||'unknown'):'local';
   const bucket=Math.floor(Date.now()/900000);
   const id=crypto.createHmac('sha256',secret()).update(ip+'|'+bucket).digest('hex');
   const {db}=await mongo();

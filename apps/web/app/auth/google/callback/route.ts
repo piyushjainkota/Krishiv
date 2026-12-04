@@ -3,6 +3,7 @@ import {appUrl,cookieOptions,createOwnerSession,googleClient,OAUTH_COOKIE,SESSIO
 import {saveGmailToken} from '@/server/gmail';
 export const runtime='nodejs';
 export async function GET(req:NextRequest){
+  if(process.env.GOOGLE_LOGIN_ENABLED!=='true')return new Response('Use your in-app username and password.',{status:404});
   try{
     const stored=verified(req.cookies.get(OAUTH_COOKIE)?.value||'');
     if(req.nextUrl.searchParams.get('state')!==stored.state)throw new Error('State mismatch');

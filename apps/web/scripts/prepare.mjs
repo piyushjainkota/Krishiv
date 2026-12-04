@@ -19,10 +19,15 @@ html=html.replace('Challans and item lines are stored in Google Sheets. Generate
 html=html.replace(/<p><a href="'\+e\(snapshot.databaseUrl\)[\s\S]*?Open PDF folder<\/a><\/p>/,"<p>PDF files are generated on demand and are not stored.</p>");
 html=html.replace("metric('PDFs to generate',m.missingPdf??missing.length,'download','Issued records without a saved PDF','challans')","metric('PDFs available',issued.length,'download','Generate whenever required','challans')");
 html=html.replace("'+button('Create Google workspace'", "'+button('Contact owner'");
-html=html.replace("<form id=\"login-form\">",'<a class="primary" href="/auth/google" target="_top" style="display:block;text-align:center;text-decoration:none;padding:13px;border-radius:8px">Owner Google sign-in</a><form id="login-form">');
 html=html.replace('Records are stored in Google Sheets','Records are stored in MongoDB Atlas');
 html=html.replace('Google checks every five minutes during the 8 AM hour.','The cloud scheduler runs daily at 8 AM IST.');
-html=html.replace('<p>PDF files are generated on demand and are not stored.</p>','<p>PDF files are generated on demand and are not stored.</p><p><a href="/auth/google?connect=gmail" target="_top">Connect owner Gmail for daily reports</a></p>');
+// Native accounts are managed in the app; expired iframe sessions return to shared sign-in.
+html=html.replace(/^  function loginScreen[^\n]*/m,"  function loginScreen(){window.top.location.assign('/platform');}");
+const staffStart='<section class="panel"><div class="panel-head"><div><h2>Staff access</h2>';
+const staffEnd='<section class="panel"><div class="panel-head"><h2>Company & billing settings</h2>';
+const from=html.indexOf(staffStart),to=html.indexOf(staffEnd,from);
+if(from<0||to<0)throw new Error('Staff login section markers are missing.');
+html=html.slice(0,from)+'<section class="panel"><div class="panel-head"><h2>User logins</h2></div><div class="panel-body"><p>Create usernames and passwords, assign roles and disable staff access.</p><a class="primary" href="/users" target="_top">Manage user logins</a> <a href="/account" target="_top">Change my password</a></div></section>'+html.slice(to);
 // Session cookies are sent only to our origin; logout also clears the owner cookie.
 html=html.replace("fetch('/api',{method:'POST',", "fetch('/api',{credentials:'same-origin',method:'POST',");
 const packingClient=['packing-client.js','lot-kanban.js','report-centre.js'].map(file=>fs.readFileSync(path.join(root,'modules',file),'utf8')).join('\n');

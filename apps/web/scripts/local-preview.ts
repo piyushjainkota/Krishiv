@@ -1,6 +1,7 @@
 // Isolated synthetic QA only. No Atlas connection, real records, Gmail or OAuth keys.
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {MongoMemoryReplSet} from 'mongodb-memory-server';
@@ -11,11 +12,12 @@ const replica=await MongoMemoryReplSet.create({replSet:{count:1,storageEngine:'w
 const port=process.env.KRISHIV_QA_PORT||'3003';
 process.env.MONGODB_URI=replica.getUri();process.env.MONGODB_DB='krishiv_local_qa';process.env.APP_URL='http://localhost:'+port;
 process.env.AUTH_SECRET=crypto.randomBytes(48).toString('hex');process.env.DISPATCH_WRITES_ENABLED='true';process.env.DAILY_EMAIL_ENABLED='false';process.env.LOCAL_QA_PREVIEW='true';
+process.env.API_ROLE='local';process.env.GOOGLE_LOGIN_ENABLED='false';
 delete process.env.GOOGLE_CLIENT_SECRET;delete process.env.GMAIL_REFRESH_TOKEN;delete process.env.VERCEL;
 const {client,db}=await mongo();await ensureIndexes(db);
-const code='LOCAL-QA-'+crypto.randomBytes(32).toString('hex'),token=crypto.randomBytes(48).toString('hex');
+const code='LOCAL-QA-'+crypto.randomBytes(32).toString('hex'),token=crypto.randomBytes(48).toString('hex'),username='qa-owner',password='Local-QA-'+crypto.randomBytes(18).toString('hex');
 await db.collection('Settings').insertOne({id:'workspace',season:'RABI',fy:'2026-27',inventoryEnabled:true,billingDueHours:24,company:{name:'KRISHIV AGRI GENETICS LLP',address:'Local QA only',phone:'9000000000',email:'piyush.industries.kota@gmail.com'}});
-await db.collection('Users').insertOne({id:'owner',name:'Local QA Owner',email:'piyush.industries.kota@gmail.com',role:'admin',active:true,codeHash:hash(code)});
+await db.collection('Users').insertOne({id:'owner',name:'Local QA Owner',email:'piyush.industries.kota@gmail.com',role:'admin',active:true,codeHash:hash(code),username,passwordHash:await bcrypt.hash(password,12)});
 await db.collection('Sessions').insertOne({id:hash(token),userId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString()});
 await db.collection('IntegrationSettings').insertOne(structuredClone(DEFAULT_CONFIG));
 for(const season of DEFAULT_CONFIG.seasons){
@@ -36,9 +38,17 @@ for(let i=1;i<=6;i++){
  if(i>=4){await prep('start');await prep('packed',{packedBags:i===4?50:100});}
  if(i>=5){const r=await execute('receiveLotTags',{id:lot.id,tagsReceived:100,receiptDate:'2026-12-04',receiptReference:'Local QA only',confirmComplete:true},'',token);if(!r?.ok)throw new Error(r?.error?.message);}
 }
-await fs.mkdir('private',{recursive:true});await fs.writeFile('private/local-qa-auth.json',JSON.stringify({code,token,port}));
+await fs.mkdir('private',{recursive:true});await fs.writeFile('private/local-qa-auth.json',JSON.stringify({code,token,port,username,password}));
 const require=createRequire(import.meta.url);
-const child=spawn(process.execPath,[require.resolve('next/dist/bin/next'),process.argv.includes('--dev')?'dev':'start','--hostname','127.0.0.1','--port',port],{cwd:process.cwd(),env:process.env,stdio:'inherit',windowsHide:true});
+const split=process.argv.includes('--split'),children:ReturnType<typeof spawn>[]=[];
+let frontendEnv={...process.env};
+if(split){
+ const backendPort=String(Number(port)+1),proxySecret=crypto.randomBytes(48).toString('hex');
+ children.push(spawn(process.execPath,['dist/backend.cjs'],{cwd:process.cwd(),env:{...process.env,PORT:backendPort,API_ROLE:'backend',API_PROXY_SECRET:proxySecret},stdio:'inherit',windowsHide:true}));
+ frontendEnv={...process.env,API_ROLE:'gateway',RENDER_API_URL:'http://127.0.0.1:'+backendPort,API_PROXY_SECRET:proxySecret};
+ for(const key of ['MONGODB_URI','MONGODB_DB','AUTH_SECRET','GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','GMAIL_REFRESH_TOKEN'])delete frontendEnv[key];
+}
+const child=spawn(process.execPath,[require.resolve('next/dist/bin/next'),process.argv.includes('--dev')?'dev':'start','--hostname','127.0.0.1','--port',port],{cwd:process.cwd(),env:frontendEnv,stdio:'inherit',windowsHide:true});children.push(child);
 console.log('Isolated original-site preview at http://localhost:'+port+'/platform. Credentials saved privately. Email disabled.');
-let stopping=false;async function stop(){if(stopping)return;stopping=true;child.kill();await closeMongo();await replica.stop();}
+let stopping=false;async function stop(){if(stopping)return;stopping=true;for(const child of children)child.kill();await closeMongo();await replica.stop();}
 process.on('SIGINT',()=>void stop());process.on('SIGTERM',()=>void stop());child.on('exit',()=>void stop());
